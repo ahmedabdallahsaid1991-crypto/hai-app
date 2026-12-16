@@ -400,7 +400,9 @@ function canWrite(){
   if(!currentUser) return false;
   if(isAdminUser) return true;
   if(!myProfile) return false;
-  return myProfile.role === 'member' && !!myFacilityId && targetUid === myFacilityId;
+  // 'user' هو الدور القديم قبل ما نوحّد الشكل — بيُعامَل زي 'member'
+  var r = myProfile.role;
+  return (r === 'member' || r === 'user' || r === undefined || r === null) && !!myFacilityId && targetUid === myFacilityId;
 }
 
 function currentGovId(){
