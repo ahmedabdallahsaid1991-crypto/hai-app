@@ -1373,8 +1373,8 @@ window.addEventListener('auth-state-changed', async (e)=>{
     targetUid = null;
     currentPage = 'directorate';
     showApp();
-    if(window.__firestoreDb){ db = window.__firestoreDb; viewDirectorate(); }
-    else window.addEventListener('firebase-ready', function(){ db = window.__firestoreDb; viewDirectorate(); }, {once:true});
+    if(window.__firestoreDb){ db = window.__firestoreDb; renderAll(); }
+    else window.addEventListener('firebase-ready', function(){ db = window.__firestoreDb; renderAll(); }, {once:true});
     return;
   }
 
