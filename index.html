@@ -3,41 +3,48 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>نظام ترصد عدوى المنشآت الصحية</title>
-<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%20%22%D9%86%D8%B8%D8%A7%D9%85%20%D8%AA%D8%B1%D8%B5%D8%AF%20%D8%B9%D8%AF%D9%88%D9%89%20%D8%A7%D9%84%D9%85%D9%86%D8%B4%D8%A2%D8%AA%20%D8%A7%D9%84%D8%B5%D8%AD%D9%8A%D8%A9%22%2C%20%22short_name%22%3A%20%22%D8%AA%D8%B1%D8%B5%D8%AF%20%D8%A7%D9%84%D8%B9%D8%AF%D9%88%D9%89%22%2C%20%22start_url%22%3A%20%22.%22%2C%20%22display%22%3A%20%22standalone%22%2C%20%22background_color%22%3A%20%22%23F7F5F0%22%2C%20%22theme_color%22%3A%20%22%231F4E5F%22%2C%20%22orientation%22%3A%20%22portrait%22%2C%20%22icons%22%3A%20%5B%7B%22src%22%3A%20%22data%3Aimage/svg%2Bxml%2C%253Csvg%2520xmlns%253D%2522http%253A//www.w3.org/2000/svg%2522%2520viewBox%253D%25220%25200%2520192%2520192%2522%253E%250A%253Crect%2520width%253D%2522192%2522%2520height%253D%2522192%2522%2520rx%253D%252236%2522%2520fill%253D%2522%25231F4E5F%2522/%253E%250A%253Crect%2520x%253D%252240%2522%2520y%253D%252284%2522%2520width%253D%2522112%2522%2520height%253D%252224%2522%2520rx%253D%25226%2522%2520fill%253D%2522%2523EAF4F6%2522/%253E%250A%253Crect%2520x%253D%252284%2522%2520y%253D%252240%2522%2520width%253D%252224%2522%2520height%253D%2522112%2522%2520rx%253D%25226%2522%2520fill%253D%2522%2523EAF4F6%2522/%253E%250A%253Ccircle%2520cx%253D%252296%2522%2520cy%253D%252296%2522%2520r%253D%252284%2522%2520fill%253D%2522none%2522%2520stroke%253D%2522%25237FD8C4%2522%2520stroke-width%253D%25226%2522/%253E%250A%253C/svg%253E%22%2C%20%22sizes%22%3A%20%22192x192%22%2C%20%22type%22%3A%20%22image/svg%2Bxml%22%7D%2C%20%7B%22src%22%3A%20%22data%3Aimage/svg%2Bxml%2C%253Csvg%2520xmlns%253D%2522http%253A//www.w3.org/2000/svg%2522%2520viewBox%253D%25220%25200%2520192%2520192%2522%253E%250A%253Crect%2520width%253D%2522192%2522%2520height%253D%2522192%2522%2520rx%253D%252236%2522%2520fill%253D%2522%25231F4E5F%2522/%253E%250A%253Crect%2520x%253D%252240%2522%2520y%253D%252284%2522%2520width%253D%2522112%2522%2520height%253D%252224%2522%2520rx%253D%25226%2522%2520fill%253D%2522%2523EAF4F6%2522/%253E%250A%253Crect%2520x%253D%252284%2522%2520y%253D%252240%2522%2520width%253D%252224%2522%2520height%253D%2522112%2522%2520rx%253D%25226%2522%2520fill%253D%2522%2523EAF4F6%2522/%253E%250A%253Ccircle%2520cx%253D%252296%2522%2520cy%253D%252296%2522%2520r%253D%252284%2522%2520fill%253D%2522none%2522%2520stroke%253D%2522%25237FD8C4%2522%2520stroke-width%253D%25226%2522/%253E%250A%253C/svg%253E%22%2C%20%22sizes%22%3A%20%22512x512%22%2C%20%22type%22%3A%20%22image/svg%2Bxml%22%7D%5D%7D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">
+<title>HAI Surveillance</title>
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22HAI%20Surveillance%22%2C%22short_name%22%3A%22HAI%20Surveillance%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23F7F5F0%22%2C%22theme_color%22%3A%22%231F4E5F%22%2C%22orientation%22%3A%22portrait%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%253D%2522http%253A%2F%2Fwww.w3.org%2F2000%2Fsvg%2522%2520viewBox%253D%25220%25200%2520192%2520192%2522%253E%250A%253Crect%2520width%253D%2522192%2522%2520height%253D%2522192%2522%2520rx%253D%252236%2522%2520fill%253D%2522%25231F4E5F%2522%2F%253E%250A%253Crect%2520x%253D%252240%2522%2520y%253D%252284%2522%2520width%253D%2522112%2522%2520height%253D%252224%2522%2520rx%253D%25226%2522%2520fill%253D%2522%2523EAF4F6%2522%2F%253E%250A%253Crect%2520x%253D%252284%2522%2520y%253D%252240%2522%2520width%253D%252224%2522%2520height%253D%2522112%2522%2520rx%253D%25226%2522%2520fill%253D%2522%2523EAF4F6%2522%2F%253E%250A%253Ccircle%2520cx%253D%252296%2522%2520cy%253D%252296%2522%2520r%253D%252284%2522%2520fill%253D%2522none%2522%2520stroke%253D%2522%25237FD8C4%2522%2520stroke-width%253D%25226%2522%2F%253E%250A%253C%2Fsvg%253E%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%2C%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%253D%2522http%253A%2F%2Fwww.w3.org%2F2000%2Fsvg%2522%2520viewBox%253D%25220%25200%2520192%2520192%2522%253E%250A%253Crect%2520width%253D%2522192%2522%2520height%253D%2522192%2522%2520rx%253D%252236%2522%2520fill%253D%2522%25231F4E5F%2522%2F%253E%250A%253Crect%2520x%253D%252240%2522%2520y%253D%252284%2522%2520width%253D%2522112%2522%2520height%253D%252224%2522%2520rx%253D%25226%2522%2520fill%253D%2522%2523EAF4F6%2522%2F%253E%250A%253Crect%2520x%253D%252284%2522%2520y%253D%252240%2522%2520width%253D%252224%2522%2520height%253D%2522112%2522%2520rx%253D%25226%2522%2520fill%253D%2522%2523EAF4F6%2522%2F%253E%250A%253Ccircle%2520cx%253D%252296%2522%2520cy%253D%252296%2522%2520r%253D%252284%2522%2520fill%253D%2522none%2522%2520stroke%253D%2522%25237FD8C4%2522%2520stroke-width%253D%25226%2522%2F%253E%250A%253C%2Fsvg%253E%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20192%20192%22%3E%0A%3Crect%20width%3D%22192%22%20height%3D%22192%22%20rx%3D%2236%22%20fill%3D%22%231F4E5F%22/%3E%0A%3Crect%20x%3D%2240%22%20y%3D%2284%22%20width%3D%22112%22%20height%3D%2224%22%20rx%3D%226%22%20fill%3D%22%23EAF4F6%22/%3E%0A%3Crect%20x%3D%2284%22%20y%3D%2240%22%20width%3D%2224%22%20height%3D%22112%22%20rx%3D%226%22%20fill%3D%22%23EAF4F6%22/%3E%0A%3Ccircle%20cx%3D%2296%22%20cy%3D%2296%22%20r%3D%2284%22%20fill%3D%22none%22%20stroke%3D%22%237FD8C4%22%20stroke-width%3D%226%22/%3E%0A%3C/svg%3E">
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20192%20192%22%3E%0A%3Crect%20width%3D%22192%22%20height%3D%22192%22%20rx%3D%2236%22%20fill%3D%22%231F4E5F%22/%3E%0A%3Crect%20x%3D%2240%22%20y%3D%2284%22%20width%3D%22112%22%20height%3D%2224%22%20rx%3D%226%22%20fill%3D%22%23EAF4F6%22/%3E%0A%3Crect%20x%3D%2284%22%20y%3D%2240%22%20width%3D%2224%22%20height%3D%22112%22%20rx%3D%226%22%20fill%3D%22%23EAF4F6%22/%3E%0A%3Ccircle%20cx%3D%2296%22%20cy%3D%2296%22%20r%3D%2284%22%20fill%3D%22none%22%20stroke%3D%22%237FD8C4%22%20stroke-width%3D%226%22/%3E%0A%3C/svg%3E">
 <meta name="theme-color" content="#1F4E5F">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="ترصد العدوى">
+<meta name="apple-mobile-web-app-title" content="HAI Surveillance">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root{
-    --navy:#1F4E5F;
-    --navy-deep:#163942;
-    --teal:#2E7D8C;
-    --teal-light:#EAF4F6;
-    --cream:#F7F5F0;
-    --ink:#1C2B30;
-    --muted:#6b7c80;
-    --alert:#C6512E;
-    --alert-bg:#FBE6DE;
-    --good:#3F7A56;
-    --good-bg:#E3F0E7;
-    --amber:#B8860B;
-    --amber-bg:#FBF2DA;
-    --border:#DFE5E3;
-    --card:#FFFFFF;
+    --navy:#1f5d68;
+    --navy-deep:#16323c;
+    --teal:#2e7f8d;
+    --teal-light:#e9f2f4;
+    --cream:#f5f4ef;
+    --ink:#16323c;
+    --muted:#6b7f88;
+    --alert:#b3261e;
+    --alert-bg:#fdeceb;
+    --good:#1b7a4b;
+    --good-bg:#e8f5ee;
+    --amber:#a8620a;
+    --amber-bg:#fdf3e4;
+    --border:#e4e2d9;
+    --card:#ffffff;
+    --shadow:0 1px 2px #143c4614, 0 14px 30px -22px #143c4659;
+    --r-card:20px;
+    --r-btn:14px;
+    --r-pill:99px;
   }
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;height:100%;}
   body{
     background:var(--cream);
     color:var(--ink);
-    font-family:'Segoe UI','Tajawal','Cairo',Tahoma,Arial,sans-serif;
-    font-size:14.5px;
+    font-family:'Cairo',Tahoma,Arial,sans-serif;
+    font-size:15px;
     line-height:1.6;
   }
   ::selection{background:var(--teal-light);}
@@ -53,20 +60,21 @@
   .brand{
     padding:22px 18px 16px 18px; border-bottom:1px solid rgba(255,255,255,.12);
   }
-  .brand .title{font-size:16px; font-weight:700; letter-spacing:.2px;}
-  .brand .sub{font-size:11px; color:#B9CDD2; margin-top:4px;}
-  .nav{flex:1; padding:10px 0;}
+  .brand .title{font-size:16px; font-weight:800; letter-spacing:.2px;}
+  .brand .sub{font-size:11px; color:#a9c4cb; margin-top:4px;}
+  .nav{flex:1; padding:12px 10px;}
   .nav button{
     display:flex; align-items:center; gap:10px;
-    width:100%; text-align:right; background:transparent; border:none;
-    color:#D7E6E9; font-family:inherit; font-size:14px; padding:11px 18px;
-    cursor:pointer; border-right:3px solid transparent; transition:.15s;
+    width:100%; text-align:right; background:transparent; border:1px solid transparent;
+    color:#d7e6e9; font-family:inherit; font-size:13.5px; font-weight:700; padding:10px 14px;
+    border-radius:var(--r-pill); margin-bottom:4px;
+    cursor:pointer; transition:.15s;
   }
   .nav button .ic{font-size:16px; width:20px; text-align:center;}
   .nav button:hover{background:rgba(255,255,255,.06); color:#fff;}
   .nav button.active{
-    background:rgba(255,255,255,.09); color:#fff; font-weight:700;
-    border-right-color:#7FD8C4;
+    background:rgba(255,255,255,.16); color:#fff; font-weight:800;
+    border-color:rgba(255,255,255,.18);
   }
   .sidebar-foot{
     padding:14px 18px; font-size:11px; color:#93AEB4; border-top:1px solid rgba(255,255,255,.12);
@@ -76,22 +84,23 @@
   /* ---------- Main ---------- */
   .main{flex:1; min-width:0; padding:26px 30px 60px 30px;}
   .pagehead{display:flex; align-items:baseline; justify-content:space-between; margin-bottom:18px; flex-wrap:wrap; gap:8px;}
-  .pagehead h1{font-size:21px; margin:0; color:var(--navy-deep); font-weight:800;}
+  .pagehead h1{font-size:20px; margin:0; color:var(--navy-deep); font-weight:800;}
   .pagehead .desc{color:var(--muted); font-size:12.5px; margin-top:3px;}
   .facility-chip{
-    background:#fff; border:1px solid var(--border); border-radius:20px;
-    padding:6px 14px; font-size:12px; color:var(--navy); display:flex; gap:8px; align-items:center;
+    background:#fff; border:1px solid var(--border); border-radius:var(--r-pill);
+    padding:7px 14px; font-size:12px; color:var(--navy); display:flex; gap:8px; align-items:center;
   }
 
-  .grid{display:grid; gap:16px;}
+  .grid{display:grid; gap:12px;}
   .grid.kpi{grid-template-columns:repeat(auto-fit,minmax(210px,1fr));}
   .card{
-    background:var(--card); border:1px solid var(--border); border-radius:12px;
-    padding:16px 18px; position:relative; overflow:hidden;
+    background:var(--card); border:1px solid var(--border); border-radius:var(--r-card);
+    box-shadow:var(--shadow);
+    padding:15px 16px; position:relative; overflow:hidden;
   }
-  .card.section{margin-bottom:22px;}
+  .card.section{margin-bottom:12px;}
   .card h2{font-size:15px; margin:0 0 14px 0; color:var(--navy-deep); font-weight:800; display:flex; align-items:center; gap:8px;}
-  .card h2 .tag{font-size:11px; font-weight:600; color:var(--teal); background:var(--teal-light); padding:2px 9px; border-radius:20px;}
+  .card h2 .tag{font-size:11px; font-weight:700; color:var(--teal); background:var(--teal-light); padding:3px 10px; border-radius:var(--r-pill);}
 
   .kpi-card{border-top:4px solid var(--teal);}
   .kpi-card.state-good{border-top-color:var(--good);}
@@ -109,8 +118,8 @@
   td:first-child, th:first-child{text-align:right;}
   tr:hover td{background:#FAFCFB;}
   input[type=number], input[type=text], input[type=date]{
-    width:100%; padding:6px 7px; border:1px solid var(--border); border-radius:6px;
-    font-family:inherit; font-size:13px; text-align:center; background:#fff;
+    width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px;
+    font-family:inherit; font-size:13px; text-align:center; background:#fff; color:var(--ink);
   }
   input[type=text]{text-align:right;}
   input:focus{outline:2px solid var(--teal); outline-offset:1px; border-color:var(--teal);}
@@ -121,39 +130,43 @@
   .row3{display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px;}
 
   .btn{
-    background:var(--teal); color:#fff; border:none; border-radius:8px;
-    padding:9px 16px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit;
+    background:var(--teal); color:#fff; border:1px solid var(--teal); border-radius:var(--r-btn);
+    padding:10px 16px; font-size:13.5px; font-weight:700; cursor:pointer; font-family:inherit;
+    min-height:44px;
   }
-  .btn:hover{background:var(--navy);}
-  .btn.ghost{background:#fff; color:var(--teal); border:1px solid var(--teal);}
-  .btn.danger{background:#fff; color:var(--alert); border:1px solid var(--alert);}
-  .btn.small{padding:5px 11px; font-size:12px;}
+  .btn:hover{background:var(--navy-deep); border-color:var(--navy-deep);}
+  .btn.ghost{background:var(--card); color:var(--navy); border:1px solid var(--border);}
+  .btn.ghost:hover{background:var(--teal-light); border-color:var(--border);}
+  .btn.danger{background:#fdeceb; color:var(--alert); border:1px solid #e9c3c0;}
+  .btn.danger:hover{background:#f9dcd9; border-color:#e9c3c0;}
+  .btn.small{padding:6px 12px; font-size:12px; min-height:36px;}
 
   .alert-list{display:flex; flex-direction:column; gap:8px;}
   .alert-item{
-    display:flex; align-items:center; gap:9px; padding:10px 12px; border-radius:8px;
-    background:var(--alert-bg); color:#7A3417; font-size:13px; border:1px solid #EFC3AE;
+    display:flex; align-items:center; gap:9px; padding:10px 13px; border-radius:var(--r-btn);
+    background:var(--alert-bg); color:#8c2018; font-size:13px; border:1px solid #f0cdc9;
   }
   .ok-banner{
-    display:flex; align-items:center; gap:9px; padding:12px 14px; border-radius:8px;
-    background:var(--good-bg); color:#215736; border:1px solid #BFE0CB; font-weight:700; font-size:13.5px;
+    display:flex; align-items:center; gap:9px; padding:12px 14px; border-radius:var(--r-btn);
+    background:var(--good-bg); color:var(--good); border:1px solid #c9e4d5; font-weight:700; font-size:13.5px;
   }
-  .badge{padding:2px 9px; border-radius:20px; font-size:11.5px; font-weight:700;}
+  .badge{padding:3px 10px; border-radius:var(--r-pill); font-size:11.5px; font-weight:700;}
   .badge.ok{background:var(--good-bg); color:var(--good);}
   .badge.review{background:var(--alert-bg); color:var(--alert);}
   .badge.na{background:#EFEFEF; color:var(--muted);}
 
   .note{
-    font-size:12px; color:var(--muted); background:#FBFAF6; border:1px dashed var(--border);
-    border-radius:8px; padding:10px 12px; margin-top:6px;
+    font-size:12px; color:var(--muted); background:#faf9f4; border:1px dashed var(--border);
+    border-radius:var(--r-btn); padding:10px 13px; margin-top:6px;
   }
-  .def-block{border-right:3px solid var(--teal); padding:10px 14px; margin-bottom:14px; background:var(--teal-light); border-radius:0 8px 8px 0;}
+  .def-block{border-right:3px solid var(--teal); padding:10px 14px; margin-bottom:14px; background:var(--teal-light); border-radius:0 var(--r-btn) var(--r-btn) 0;}
   .def-block h3{margin:0 0 5px 0; font-size:14px; color:var(--navy-deep);}
   .def-block p{margin:0; font-size:13px; color:#334;}
 
   .formula-guide td{text-align:right;}
-  .formula-guide code{background:#EEF3F2; padding:2px 6px; border-radius:5px; font-size:12px; direction:ltr; display:inline-block;}
+  .formula-guide code{background:var(--teal-light); padding:3px 7px; border-radius:8px; font-size:12px; direction:ltr; display:inline-block;}
 
+  .lbl-short{display:none;}
   @media (max-width:820px){
     .app{flex-direction:column;}
     .sidebar{
@@ -163,31 +176,46 @@
     .brand, .sidebar-foot{display:none;}
     .nav{display:flex; padding:0; overflow-x:auto; width:100%;}
     .nav button{
-      flex:1 0 auto; flex-direction:column; gap:2px; padding:8px 6px;
-      border-right:none; border-top:3px solid transparent; font-size:10.5px; min-width:64px;
+      flex:1 0 auto; flex-direction:column; gap:2px; padding:8px 6px; margin:0;
+      border:none; border-top:3px solid transparent; border-radius:0; font-size:10.5px; min-width:64px;
     }
     .nav button .ic{font-size:19px;}
-    .nav button.active{border-top-color:#7FD8C4; border-right-color:transparent;}
+    .nav button.active{background:transparent; border-top-color:#7FD8C4;}
     .main{padding:16px 14px 84px 14px;}
     .row2,.row3{grid-template-columns:1fr;}
     .pagehead{flex-direction:column; align-items:flex-start;}
+    .lbl-long{display:none;} .lbl-short{display:inline;}
+    #btnInstallTop{padding:6px 10px; min-height:34px; font-size:11.5px;}
   }
   .hidden{display:none !important;}
+  .credit{text-align:center; font-size:11.5px; color:var(--muted); line-height:1.8; margin:18px 0 6px 0;}
+  .credit b{display:block; color:var(--navy-deep); font-size:13px; font-weight:800;}
   .toast{
     position:fixed; bottom:18px; left:50%; transform:translateX(-50%);
-    background:var(--navy-deep); color:#fff; padding:10px 20px; border-radius:30px;
+    background:var(--navy-deep); color:#fff; padding:11px 20px; border-radius:var(--r-pill);
     font-size:13px; opacity:0; pointer-events:none; transition:.25s; z-index:50;
   }
   .toast.show{opacity:1; transform:translateX(-50%) translateY(-6px);}
 </style>
+<script>
+  window.__bip = null;
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault(); window.__bip = e;
+    try{ document.dispatchEvent(new Event('hai-install-ready')); }catch(_){}
+  });
+  window.addEventListener('appinstalled', function(){
+    window.__bip = null;
+    try{ document.dispatchEvent(new Event('hai-install-gone')); }catch(_){}
+  });
+</script>
 </head>
 <body>
 
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
-      <div class="title">🏥 نظام ترصد العدوى</div>
-      <div class="sub">HAI Surveillance · CDC/NHSN &amp; WHO</div>
+      <div class="title">🏥 HAI Surveillance</div>
+      <div class="sub">ترصد عدوى المنشآت الصحية · CDC/NHSN &amp; WHO</div>
     </div>
     <nav class="nav" id="nav"></nav>
     <div class="sidebar-foot">
@@ -209,6 +237,7 @@
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
         <div class="facility-chip">🏥 <span id="chipFacility">اسم المنشأة غير مُدخل</span> · <span id="chipPeriod">—</span></div>
+        <button class="btn small" id="btnInstallTop" style="display:none;" aria-label="تثبيت التطبيق"><span aria-hidden="true">📲</span> <span class="lbl-long">تثبيت التطبيق</span><span class="lbl-short">تثبيت</span></button>
         <button class="btn ghost small" id="btnLogoutTop">خروج</button>
       </div>
     </div>
@@ -774,6 +803,12 @@ function viewDashboard(){
       <div class="field"><label>حالات VAP — الشهر السابق</label><input type="number" min="0" id="prevVap" value="${state.previous.vap}"></div>
     </div>
     <button class="btn ghost small" id="btnSavePrev">حفظ قيم الشهر السابق</button>
+  </div>`;
+
+  html += `<div class="credit">
+    <div>تطوير وإنشاء</div>
+    <b>د. أحمد عبدالله سعيد</b>
+    <div>أخصائي مكافحة العدوى وإدارة المستشفيات</div>
   </div>`;
 
   document.getElementById('view').innerHTML = html;
@@ -1768,8 +1803,7 @@ function viewSettings(){
     <div class="card section">
       <h2>📱 تثبيت التطبيق على الموبايل</h2>
       <p style="font-size:13px; margin:0 0 8px 0;">لإضافته كأيقونة على الشاشة الرئيسية زي أي تطبيق عادي:</p>
-      <p style="font-size:13px; margin:0 0 4px 0;"><b>آيفون (Safari):</b> افتح الملف ← زر المشاركة ⬆️ ← "إضافة إلى الشاشة الرئيسية"</p>
-      <p style="font-size:13px; margin:0;"><b>أندرويد (Chrome):</b> افتح الملف ← القائمة ⋮ ← "إضافة إلى الشاشة الرئيسية" أو "تثبيت التطبيق"</p>
+      <div id="installBox"></div>
       <div class="note">بعد التثبيت هيفتح بدون شريط المتصفح، بشكل تطبيق مستقل. البيانات المحفوظة تفضل مرتبطة بنفس المتصفح اللي اتفتح بيه أول مرة.</div>
     </div>
 
@@ -1828,6 +1862,7 @@ function viewSettings(){
       currentPage='dashboard'; renderAll();
     }
   });
+  syncInstallUI();
 }
 
 /* ============================================================
@@ -2134,6 +2169,51 @@ async function viewArchive(){
   }
 }
 /* ============================================================
+   INSTALL (PWA) — button only when the browser offers installation
+   ============================================================ */
+const INSTALL_LINE = 'التثبيت بيحط أيقونة التطبيق على شاشة الموبايل، وبيفتحه بحجم الشاشة من غير شريط المتصفح.';
+const IOS_INSTALL_LINE = 'على آيفون: اضغط زر المشاركة ⬆️ في Safari، وبعدين «إضافة إلى الشاشة الرئيسية».';
+const MANUAL_INSTALL_LINE = 'من قائمة المتصفح (⋮) اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».';
+
+function isStandaloneMode(){
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+function isIosDevice(){
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+async function doInstall(){
+  const p = window.__bip;
+  if(!p) return;
+  try{ p.prompt(); await p.userChoice; }catch(e){}
+  window.__bip = null;
+  syncInstallUI();
+}
+function syncInstallUI(){
+  const standalone = isStandaloneMode();
+  const canPrompt = !!window.__bip && !standalone;
+  const topBtn = document.getElementById('btnInstallTop');
+  if(topBtn){
+    topBtn.style.display = canPrompt ? '' : 'none';
+    topBtn.onclick = doInstall;
+  }
+  const box = document.getElementById('installBox');
+  if(!box) return;
+  if(standalone){
+    box.innerHTML = '<div class="ok-banner">✓ التطبيق متثبت على الجهاز ده وبيفتح كتطبيق مستقل.</div>';
+  } else if(canPrompt){
+    box.innerHTML = '<button class="btn" id="btnInstallBox">📲 تثبيت التطبيق</button>'
+      + '<div class="note" style="margin-top:8px;">' + INSTALL_LINE + '</div>';
+    document.getElementById('btnInstallBox').addEventListener('click', doInstall);
+  } else if(isIosDevice()){
+    box.innerHTML = '<div class="note">' + IOS_INSTALL_LINE + '</div>';
+  } else {
+    box.innerHTML = '<div class="note">' + MANUAL_INSTALL_LINE + '</div>';
+  }
+}
+document.addEventListener('hai-install-ready', syncInstallUI);
+document.addEventListener('hai-install-gone', syncInstallUI);
+
+/* ============================================================
    RENDER ROUTER
    ============================================================ */
 function renderAll(){
@@ -2184,7 +2264,7 @@ function renderLogin(errorMsg){
     <div class="card" style="max-width:380px; width:100%;">
       <div style="text-align:center; margin-bottom:16px;">
         <div style="font-size:32px;">🏥</div>
-        <h1 style="font-size:17px; color:var(--navy-deep); margin:8px 0 2px 0;">نظام ترصد عدوى المنشآت الصحية</h1>
+        <h1 style="font-size:17px; color:var(--navy-deep); margin:8px 0 2px 0;">HAI Surveillance</h1>
         <div style="font-size:12px; color:var(--muted);">${isSignup? 'إنشاء حساب جديد لمنشأتك — يحتاج موافقة المشرف قبل التفعيل' : 'سجّل الدخول للمتابعة'}</div>
       </div>
       ${isSignup? `<div class="field"><label>اسم المنشأة / المستشفى</label><input type="text" id="suHospital"></div>` : ''}
@@ -2302,6 +2382,7 @@ window.addEventListener('auth-state-changed', async (e)=>{
 (function init(){
   renderAll(); // pre-render with defaults; auth gate controls visibility
   renderLogin();
+  syncInstallUI();
 })();
 </script>
 
