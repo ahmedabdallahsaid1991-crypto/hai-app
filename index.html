@@ -187,6 +187,17 @@
     .lbl-long{display:none;} .lbl-short{display:inline;}
     #btnInstallTop{padding:6px 10px; min-height:34px; font-size:11.5px;}
   }
+  .trace{font-size:11px; color:var(--muted); margin-top:6px; direction:ltr; text-align:left; font-variant-numeric:tabular-nums;}
+  .chip-row{display:flex; flex-wrap:wrap; gap:6px;}
+  .chip-toggle{border:1px solid var(--border); background:#fff; color:var(--muted); border-radius:99px; padding:6px 12px; font-size:12px; font-weight:700; font-family:inherit; cursor:pointer;}
+  .chip-toggle.on{background:var(--teal-light); border-color:var(--teal); color:var(--navy);}
+  .abx-grid{display:flex; flex-wrap:wrap; gap:6px; max-height:280px; overflow:auto; padding:8px; border:1px solid var(--border); border-radius:14px; background:#fff;}
+  .abx-chip{border:1px solid var(--border); background:#fff; color:var(--ink); border-radius:10px; padding:6px 9px; font-size:11.5px; font-family:inherit; cursor:pointer; display:inline-flex; gap:5px; align-items:center;}
+  .abx-chip .abx-code{color:var(--muted); font-size:10px;}
+  .abx-chip b{padding:0 5px; border-radius:6px;}
+  .abx-chip.st-S{background:var(--good-bg); border-color:#c9e4d5; color:var(--good);}
+  .abx-chip.st-I{background:var(--amber-bg); border-color:#eedcae; color:var(--amber);}
+  .abx-chip.st-R{background:var(--alert-bg); border-color:#f0cdc9; color:var(--alert);}
   .hidden{display:none !important;}
   .credit{text-align:center; font-size:11.5px; color:var(--muted); line-height:1.8; margin:18px 0 6px 0;}
   .credit b{display:block; color:var(--navy-deep); font-size:13px; font-weight:800;}
@@ -251,22 +262,18 @@
 /* ============================================================
    DATA MODEL
    ============================================================ */
-const DEPT_META = [
-  {id:'icu',  name:'العناية المركزة', censusLinked:true, censusSource:'icu'},
-  {id:'nicu', name:'الحضانة',        censusLinked:true, censusSource:'nicu'},
-  {id:'d3',   name:'',               censusLinked:false},
-  {id:'d4',   name:'',               censusLinked:false},
-  {id:'picu', name:'PICU',           censusLinked:true, censusSource:'picu'},
-];
+const DEPT_KIND = { daily:'daily', weight:'weight' };
 
-// Departments tracked in the regular infection case log
-const DEPT_INDEXES = DEPT_META.map((_,i)=>i);
-const CASE_DEPTS = [
-  {id:'icu',  label:'العناية المركزة'},
-  {id:'nicu', label:'الحضانة'},
-  {id:'picu', label:'PICU'},
-];
-function caseDeptLabel(id){ return (CASE_DEPTS.find(d=>d.id===id)||{}).label || id; }
+function defaultDepartments(){
+  return [
+    { id:'icu',  name:'العناية المركزة', kind:'daily',  patientDaysOverride:null },
+    { id:'nicu', name:'الحضانة',        kind:'weight', patientDaysOverride:null },
+    { id:'picu', name:'PICU',           kind:'daily',  patientDaysOverride:null },
+  ];
+}
+function newDeptId(){ return 'dp'+Date.now().toString(36)+Math.random().toString(36).slice(2,5); }
+function deptById(id){ return (state.departments||[]).find(function(d){ return d.id===id; }) || null; }
+function deptName(id){ var d=deptById(id); return d? d.name : id; }
 
 const WEIGHT_CATS = [
   {id:'w1', label:'≤ 750 جم'},
@@ -288,8 +295,7 @@ const OP_TYPES = [
 ];
 
 function emptyDept(meta){
-  return { name: meta.name, patientDays:null, cvcDays:null, ucDays:null, ventDays:null,
-           bsi:null, clabsi:null, uti:null, cauti:null, hap:null, vap:null };
+  return { id: meta.id, name: meta.name||'', kind: meta.kind||'daily', patientDaysOverride:null };
 }
 
 function defaultCensusDays(){
@@ -305,10 +311,8 @@ function defaultNicuCensus(){
 }
 
 function defaultSurgeryCensus(){
-  const obj = {};
-  OP_TYPES.forEach(t=>{
-    obj[t.id] = { days: Array.from({length:31}, ()=>null), ssiCases: null };
-  });
+  var obj = {};
+  OP_TYPES.forEach(function(t){ obj[t.id] = { days: Array.from({length:31}, function(){ return null; }), followedUp:null }; });
   return obj;
 }
 
@@ -341,52 +345,194 @@ const INFECTION_TYPES = ['CLABSI','CAUTI','VAP','VAE','Non-device BSI','Non-CAUT
 const DEVICE_TYPES = ['قسطرة مركزية (CVC)','قسطرة بولية (Foley)','جهاز تنفس صناعي (MV)','لا يوجد'];
 const OUTCOMES = ['تحسّن','تحويل','توفي','مازال بالمستشفى'];
 const SSI_CLASS = ['سطحية (Superficial)','عميقة (Deep)','عضو/تجويف (Organ/Space)'];
+const MECHANISMS = ['ESBL','CRE','MRSA','VRSA','VRE'];
+const HAI_CLASS = ['عدوى منشآت صحية (HAI)','عدوى عند الدخول (POA)'];
+const DEVICE_KEYS = [
+  {id:'CVC',   label:'CVC'},
+  {id:'FOLEY', label:'قسطرة بولية'},
+  {id:'VENT',  label:'جهاز تنفس'}
+];
+// قائمة المضادات زي ما بتتكتب في السرد (الاسم + الاختصار)
+const ABX_LIST = [
+  {code:'AMK', name:'Amikacin'}, {code:'AMC', name:'Amoxicillin/Clavulanic'},
+  {code:'AMP', name:'Ampicillin'}, {code:'SAM', name:'Ampicillin/Sulbactam'},
+  {code:'ATM', name:'Aztreonam'}, {code:'CZO', name:'Cefazolin'},
+  {code:'FOX', name:'Cefoxitin'}, {code:'FEP', name:'Cefepime'},
+  {code:'CFP', name:'Cefoperazone'}, {code:'CAZ', name:'Ceftazidime'},
+  {code:'CRO', name:'Ceftriaxone'}, {code:'CXM', name:'Cefuroxime'},
+  {code:'CHL', name:'Chloramphenicol'}, {code:'CIP', name:'Ciprofloxacin'},
+  {code:'CLI', name:'Clindamycin'}, {code:'COL', name:'Colistin'},
+  {code:'DOX', name:'Doxycycline'}, {code:'ERY', name:'Erythromycin'},
+  {code:'FOS', name:'Fosfomycin'}, {code:'GEN', name:'Gentamycin'},
+  {code:'IPM', name:'Imipenem'}, {code:'LVX', name:'Levofloxacin'},
+  {code:'LNZ', name:'Linezolid'}, {code:'MEM', name:'Meropenem'},
+  {code:'NIT', name:'Nitrofurantoin'}, {code:'OFX', name:'Ofloxacin'},
+  {code:'PEN', name:'Penicillin G'}, {code:'RIF', name:'Rifampin'},
+  {code:'SMX', name:'Sulfamethoxazole'}, {code:'TEC', name:'Teicoplanin'},
+  {code:'TCY', name:'Tetracycline'}, {code:'TGC', name:'Tigecycline'},
+  {code:'TOB', name:'Tobramycin'}, {code:'VAN', name:'Vancomycin'}
+];
+function abxName(code){ var a = ABX_LIST.find(function(x){ return x.code===code; }); return a ? (a.name + ' (' + a.code + ')') : code; }
 
 function emptyInfectionCase(dept){
-  return { id: 'c'+Date.now()+Math.random().toString(36).slice(2,6), dept,
-    patientName:'', medicalRecord:'', patientAge:'', admissionDate:'', dischargeDate:'',
-    diagnosis:'', symptoms:'', device:'', deviceInsertDate:'', onsetDate:'',
-    infectionType:'', organism:'', resistance:'', sampleType:'', outcome:'', notes:'',
+  return { id: 'c'+Date.now()+Math.random().toString(36).slice(2,6), dept: dept,
+    hospital:'', patientName:'', medicalRecord:'', patientAge:'', gender:'',
+    admissionDate:'', dischargeDate:'', diagnosis:'', symptoms:'',
+    devicesList:[], device:'', deviceInsertDate:'', onsetDate:'', infectionType:'', secondaryBSI:'',
+    cultureDate:'', cultureResultDate:'', isolationDate:'', labResults:'', xrayResult:'', xrayDate:'',
+    organism:'', resistance:'', mechanisms:[], sampleType:'', outcome:'', notes:'',
+    birthDate:'', birthPlace:'', birthWeight:'', haiClass:'', antibiotic:'',
     linkedLabCaseId:null, createdBy:'', createdAt:'' };
 }
 function emptySsiCase(){
   return { id: 's'+Date.now()+Math.random().toString(36).slice(2,6),
-    patientName:'', fileNumber:'', surgeryDate:'', opType:'', surgeon:'',
-    organism:'', resistance:'', classification:'', notes:'',
+    hospital:'', patientName:'', fileNumber:'', age:'', gender:'',
+    admissionDate:'', surgeryDate:'', onsetDate:'', cultureDate:'', dischargeDate:'',
+    diagnosis:'', opType:'', surgeon:'', surgeonAssistant:'', orRoom:'',
+    symptoms:'', riskFactors:'', prophylaxis:'', postopAbx:'',
+    organism:'', resistance:'', mechanisms:[], classification:'', outcome:'', notes:'',
     linkedLabCaseId:null, createdBy:'', createdAt:'' };
 }
 
 function emptyLabCase(){
   return { id: 'l'+Date.now()+Math.random().toString(36).slice(2,6),
-    patientName:'', medicalRecord:'', patientAge:'', dept:'', admissionDate:'', dischargeDate:'', cultureDate:'',
-    diagnosis:'', symptoms:'', deviceInsertDate:'',
-    gram:'', genus:'', species:'', resistance:'', sampleType:'',
-    priorCulture14d:'', devices:'', riskFactors:'', notes:'',
-    linkedInfectionCaseId:null, linkedSsiCaseId:null, createdBy:'', createdAt:'' };
+    hospital:'', patientName:'', medicalRecord:'', patientAge:'', gender:'', dept:'',
+    admissionDate:'', dischargeDate:'', diagnosis:'', symptoms:'', deviceInsertDate:'',
+    cultureDate:'', lab:'', gram:'', genus:'', species:'', resistance:'', mechanisms:[], sampleType:'',
+    abxS:[], abxI:[], abxR:[], priorCulture14d:'', priorCultureDate:'', devices:'', riskFactors:'',
+    outcome:'', continuePrev:false, notes:'', linkedInfectionCaseId:null, linkedSsiCaseId:null,
+    createdBy:'', createdAt:'' };
 }
 
-function mapLabDeptToCaseDept(label){
-  if(label==='العناية المركزة') return 'icu';
-  if(label==='الحضانة') return 'nicu';
-  if(label==='PICU') return 'picu';
-  return null; // "الداخلي" / "الرعاية الوسطية" aren't tracked in the regular case log
+function deptIdByName(name){
+  var d = (state.departments||[]).find(function(x){ return x.name === name; });
+  return d ? d.id : null;
+}
+function deptOptionsHtml(current){
+  var names = (state.departments||[]).map(function(d){ return d.name; }).filter(Boolean);
+  return '<option value="">—</option>' + names.map(function(n){
+    return '<option value="'+n+'" '+(n===current?'selected':'')+'>'+n+'</option>';
+  }).join('');
+}
+function mechanismChips(current){
+  var sel = current || [];
+  return MECHANISMS.map(function(m){
+    return '<button type="button" class="chip-toggle '+(sel.indexOf(m)>-1?'on':'')+'" data-mech="'+m+'">'+m+'</button>';
+  }).join('');
+}
+function deviceChips(current){
+  var sel = current || [];
+  return DEVICE_KEYS.map(function(d){
+    return '<button type="button" class="chip-toggle '+(sel.indexOf(d.id)>-1?'on':'')+'" data-dev="'+d.id+'">'+d.label+'</button>';
+  }).join('');
+}
+function readChips(attr){
+  var out = [];
+  document.querySelectorAll('#view [data-'+attr+']').forEach(function(b){
+    if(b.classList.contains('on')) out.push(b.dataset[attr]);
+  });
+  return out;
+}
+let draftAbx = {};
+function abxGridHtml(){
+  return '<div class="abx-grid">' + ABX_LIST.map(function(a){
+    var st = draftAbx[a.code] || '';
+    return '<button type="button" class="abx-chip'+(st?(' st-'+st):'')+'" data-abx="'+a.code+'" title="'+a.name+'">'+a.name+' <span class="abx-code">'+a.code+'</span>'+(st?('<b>'+st+'</b>'):'')+'</button>';
+  }).join('') + '</div>';
+}
+function wireAbxGrid(){
+  document.querySelectorAll('#view [data-abx]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var code = b.dataset.abx, cur = draftAbx[code] || '';
+      var next = cur==='' ? 'S' : (cur==='S' ? 'I' : (cur==='I' ? 'R' : ''));
+      if(next) draftAbx[code] = next; else delete draftAbx[code];
+      var grid = document.querySelector('#view .abx-grid');
+      if(grid){ grid.outerHTML = abxGridHtml(); wireAbxGrid(); }
+    });
+  });
+}
+function abxFromDraft(){
+  var s=[], i=[], r=[];
+  Object.keys(draftAbx).forEach(function(k){
+    if(draftAbx[k]==='S') s.push(k); else if(draftAbx[k]==='I') i.push(k); else if(draftAbx[k]==='R') r.push(k);
+  });
+  return { s:s, i:i, r:r };
+}
+function draftFromCase(c){
+  draftAbx = {};
+  (c.abxS||[]).forEach(function(k){ draftAbx[k]='S'; });
+  (c.abxI||[]).forEach(function(k){ draftAbx[k]='I'; });
+  (c.abxR||[]).forEach(function(k){ draftAbx[k]='R'; });
 }
 
 function defaultState(){
-  return {
-    facility:{ name:'', dept:'', period:'2026', preparedBy:'', reviewedBy:'', approvalDate:'' },
-    census: defaultCensusDays(),
-    picuCensus: defaultCensusDays(),
+  var s = {
+    facility:{ name:'', directorate:'', dept:'', period:'2026', preparedBy:'', reviewedBy:'', approvalDate:'' },
+    departments: defaultDepartments(),
+    census: {},
     nicuCensus: defaultNicuCensus(),
-    depts: DEPT_META.map(emptyDept),
     surgeryCensus: defaultSurgeryCensus(),
     abxCensus: defaultAbxCensus(),
     infectionCases: [],
     ssiCases: [],
     labCases: [],
+    labReport: { totalCultures:'', resistant:'', klebsiellaResistant:'' },
     previous:{ cauti:'', clabsi:'', vap:'' },
     lastSaved:null
   };
+  (s.departments||[]).forEach(function(d){ if(d.kind!=='weight') s.census[d.id] = defaultCensusDays(); });
+  return s;
+}
+
+// Bring any older saved shape up to the current model without losing entries.
+function migrateState(loaded){
+  var out = Object.assign(defaultState(), loaded || {});
+  if(Array.isArray(loaded && loaded.depts) && !Array.isArray(loaded && loaded.departments)){
+    var old = loaded.depts;
+    var deps = [];
+    deps.push({ id:'icu',  name:(old[0] && old[0].name) || 'العناية المركزة', kind:'daily',  patientDaysOverride:null });
+    deps.push({ id:'nicu', name:(old[1] && old[1].name) || 'الحضانة',        kind:'weight', patientDaysOverride:null });
+    if(old[2] && old[2].name) deps.push({ id:'d3', name:old[2].name, kind:'daily', patientDaysOverride:(old[2].patientDays||null) });
+    if(old[3] && old[3].name) deps.push({ id:'d4', name:old[3].name, kind:'daily', patientDaysOverride:(old[3].patientDays||null) });
+    deps.push({ id:'picu', name:'PICU', kind:'daily', patientDaysOverride:null });
+    out.departments = deps;
+  }
+  if(out.census && Array.isArray(out.census.days)){
+    var oldIcu = out.census, oldPicu = loaded.picuCensus;
+    out.census = { icu: oldIcu };
+    if(oldPicu && Array.isArray(oldPicu.days)) out.census.picu = oldPicu;
+  }
+  if(!out.census || typeof out.census!=='object' || Array.isArray(out.census)) out.census = {};
+  out.departments.forEach(function(d){
+    if(d.kind!=='weight' && !out.census[d.id]) out.census[d.id] = defaultCensusDays();
+  });
+  if(!out.nicuCensus) out.nicuCensus = defaultNicuCensus();
+  if(!out.surgeryCensus) out.surgeryCensus = defaultSurgeryCensus();
+  OP_TYPES.forEach(function(t){
+    if(!out.surgeryCensus[t.id]) out.surgeryCensus[t.id] = { days: Array.from({length:31}, function(){ return null; }), followedUp:null };
+    if(!Array.isArray(out.surgeryCensus[t.id].days)) out.surgeryCensus[t.id].days = Array.from({length:31}, function(){ return null; });
+    if(out.surgeryCensus[t.id].followedUp === undefined) out.surgeryCensus[t.id].followedUp = null;
+  });
+  if(!out.abxCensus) out.abxCensus = defaultAbxCensus();
+  ABX_DEPTS.forEach(function(d){ if(!out.abxCensus[d.id]) out.abxCensus[d.id] = Array.from({length:31}, function(_,i){ return emptyAbxDay(i+1); }); });
+  if(!Array.isArray(out.infectionCases)) out.infectionCases = [];
+  if(!Array.isArray(out.ssiCases)) out.ssiCases = [];
+  if(!Array.isArray(out.labCases)) out.labCases = [];
+  if(!out.labReport) out.labReport = { totalCultures:'', resistant:'', klebsiellaResistant:'' };
+  if(!out.facility) out.facility = defaultState().facility;
+  if(out.facility.directorate === undefined) out.facility.directorate = '';
+  // old cases stored device as a single string; keep it, new multi list is additive
+  out.infectionCases.forEach(function(c){
+    if(c.devicesList && !Array.isArray(c.devicesList)) c.devicesList = [c.devicesList];
+    if(!Array.isArray(c.mechanisms)) c.mechanisms = [];
+  });
+  out.labCases.forEach(function(c){
+    if(!Array.isArray(c.mechanisms)) c.mechanisms = [];
+    if(!Array.isArray(c.abxS)) c.abxS = [];
+    if(!Array.isArray(c.abxI)) c.abxI = [];
+    if(!Array.isArray(c.abxR)) c.abxR = [];
+  });
+  return out;
 }
 
 let state = defaultState();
@@ -409,17 +555,7 @@ function initFirebase(){
     if(suppressNextSnapshot){ suppressNextSnapshot=false; return; }
     if(snap.exists()){
       const loaded = snap.data();
-      state = Object.assign(defaultState(), loaded);
-      if(!state.depts){ state.depts = DEPT_META.map(emptyDept); }
-      while(state.depts.length < DEPT_META.length){ state.depts.push(emptyDept(DEPT_META[state.depts.length])); }
-      if(!state.picuCensus){ state.picuCensus = defaultCensusDays(); }
-      if(!state.nicuCensus){ state.nicuCensus = defaultNicuCensus(); }
-      if(!state.surgeryCensus){ state.surgeryCensus = defaultSurgeryCensus(); }
-      if(!state.abxCensus){ state.abxCensus = defaultAbxCensus(); }
-      ABX_DEPTS.forEach(d=>{ if(!state.abxCensus[d.id]) state.abxCensus[d.id] = Array.from({length:31}, (_,i)=>emptyAbxDay(i+1)); });
-      if(!state.infectionCases){ state.infectionCases = []; }
-      if(!state.ssiCases){ state.ssiCases = []; }
-      if(!state.labCases){ state.labCases = []; }
+      state = migrateState(loaded);
     } else {
       state = defaultState();
     }
@@ -477,12 +613,14 @@ function num(v){ const n = parseFloat(v); return isNaN(n) ? 0 : n; }
 function rate(n,d,mult){ return d>0 ? (n/d*mult) : null; }
 function fmt(v, digits=1){ return (v===null || v===undefined) ? '—' : v.toFixed(digits); }
 
-function censusTotals(key='census'){
-  const t = {patients:0, uc:0, tempCVC:0, permCVC:0, vent:0};
-  ((state[key]||{}).days||[]).forEach(d=>{
+function dailyTotals(deptId){
+  var c = (state.census||{})[deptId] || {days:[]};
+  var t = {patients:0, uc:0, cvc:0, vent:0, tempCVC:0, permCVC:0};
+  (c.days||[]).forEach(function(d){
     t.patients += num(d.patients); t.uc += num(d.uc);
     t.tempCVC += num(d.tempCVC); t.permCVC += num(d.permCVC); t.vent += num(d.vent);
   });
+  t.cvc = t.tempCVC + t.permCVC;
   return t;
 }
 
@@ -522,88 +660,99 @@ function deptInfectionCounts(deptId){
   return counts;
 }
 
-function effectiveDept(i){
-  const d = state.depts[i];
-  const meta = DEPT_META[i];
-  if(meta.censusSource==='icu'){
-    const c = censusTotals();
-    const ic = deptInfectionCounts('icu');
-    return { name:d.name || meta.name, patientDays:c.patients, cvcDays:c.tempCVC+c.permCVC,
-             ucDays:c.uc, ventDays:c.vent, ...ic };
+function effectiveDept(d){
+  var ic = deptInfectionCounts(d.id);
+  var patientDays, cvcDays, ucDays, ventDays, fromDaily = false;
+  if(d.kind === 'weight'){
+    var c = nicuCensusTotals();
+    patientDays = c.pts; cvcDays = c.cl; ucDays = c.uc; ventDays = c.mv;
+  } else {
+    var t = dailyTotals(d.id);
+    patientDays = t.patients > 0 ? t.patients : num(d.patientDaysOverride);
+    fromDaily = t.patients > 0;
+    cvcDays = t.cvc; ucDays = t.uc; ventDays = t.vent;
   }
-  if(meta.censusSource==='nicu'){
-    const c = nicuCensusTotals();
-    const ic = deptInfectionCounts('nicu');
-    return { name:d.name || meta.name, patientDays:c.pts, cvcDays:c.cl,
-             ucDays:c.uc, ventDays:c.mv, ...ic };
-  }
-  if(meta.censusSource==='picu'){
-    const c = censusTotals('picuCensus');
-    const ic = deptInfectionCounts('picu');
-    return { name:d.name || meta.name, patientDays:c.patients, cvcDays:c.tempCVC+c.permCVC,
-             ucDays:c.uc, ventDays:c.vent, ...ic };
-  }
-  return { name:d.name, patientDays:num(d.patientDays), cvcDays:num(d.cvcDays), ucDays:num(d.ucDays),
-           ventDays:num(d.ventDays), bsi:num(d.bsi), clabsi:num(d.clabsi), uti:num(d.uti),
-           cauti:num(d.cauti), hap:num(d.hap), vap:num(d.vap) };
+  return Object.assign({
+    id: d.id, name: d.name, kind: d.kind,
+    patientDays: patientDays, cvcDays: cvcDays, ucDays: ucDays, ventDays: ventDays,
+    patientDaysFromDaily: fromDaily
+  }, ic);
 }
 
-function computeDept(i){
-  const e = effectiveDept(i);
-  const nonDeviceBSI = Math.max(0, e.bsi - e.clabsi);
-  const nonCautiUTI  = Math.max(0, e.uti - e.cauti);
-  const nvHAP        = Math.max(0, e.hap - e.vap);
-  return {
-    ...e,
+function computeDept(d){
+  var e = effectiveDept(d);
+  var nonDeviceBSI = Math.max(0, e.bsi - e.clabsi);
+  var nonCautiUTI  = Math.max(0, e.uti - e.cauti);
+  var nvHAP        = Math.max(0, e.hap - e.vap);
+  return Object.assign({}, e, {
     bsiRate: rate(e.bsi, e.patientDays, 1000),
     clabsiRate: rate(e.clabsi, e.cvcDays, 1000),
     durCVC: rate(e.cvcDays, e.patientDays, 100),
-    nonDeviceBSI, nonDeviceBSIRate: rate(nonDeviceBSI, e.patientDays, 1000),
+    nonDeviceBSI: nonDeviceBSI, nonDeviceBSIRate: rate(nonDeviceBSI, e.patientDays, 1000),
     utiRate: rate(e.uti, e.patientDays, 1000),
     cautiRate: rate(e.cauti, e.ucDays, 1000),
     durUC: rate(e.ucDays, e.patientDays, 100),
-    nonCautiUTI, nonCautiUTIRate: rate(nonCautiUTI, e.patientDays, 1000),
+    nonCautiUTI: nonCautiUTI, nonCautiUTIRate: rate(nonCautiUTI, e.patientDays, 1000),
     hapRate: rate(e.hap, e.patientDays, 1000),
     vapRate: rate(e.vap, e.ventDays, 1000),
     durVent: rate(e.ventDays, e.patientDays, 100),
-    nvHAP, nvHAPRate: rate(nvHAP, e.patientDays, 1000),
-    alertCVC: e.cvcDays > e.patientDays && e.patientDays>0,
-    alertUC:  e.ucDays  > e.patientDays && e.patientDays>0,
-    alertVent:e.ventDays> e.patientDays && e.patientDays>0,
-  };
+    nvHAP: nvHAP, nvHAPRate: rate(nvHAP, e.patientDays, 1000),
+    alertCVC: e.cvcDays > e.patientDays && e.patientDays > 0,
+    alertUC:  e.ucDays  > e.patientDays && e.patientDays > 0,
+    alertVent:e.ventDays> e.patientDays && e.patientDays > 0
+  });
 }
 
 function computeTotals(){
-  const all = DEPT_INDEXES.map(computeDept);
-  const sum = k => all.reduce((a,d)=>a+num(d[k]),0);
-  const patientDays = sum('patientDays'), cvcDays=sum('cvcDays'), ucDays=sum('ucDays'), ventDays=sum('ventDays');
-  const bsi=sum('bsi'), clabsi=sum('clabsi'), uti=sum('uti'), cauti=sum('cauti'), hap=sum('hap'), vap=sum('vap');
-  const nonDeviceBSI = Math.max(0,bsi-clabsi), nonCautiUTI = Math.max(0,uti-cauti), nvHAP = Math.max(0,hap-vap);
+  var all = (state.departments||[]).map(computeDept);
+  var sum = function(k){ return all.reduce(function(a,d){ return a + num(d[k]); }, 0); };
+  var patientDays = sum('patientDays'), cvcDays = sum('cvcDays'), ucDays = sum('ucDays'), ventDays = sum('ventDays');
+  var bsi = sum('bsi'), clabsi = sum('clabsi'), uti = sum('uti'), cauti = sum('cauti'), hap = sum('hap'), vap = sum('vap');
+  var nonDeviceBSI = Math.max(0, bsi-clabsi), nonCautiUTI = Math.max(0, uti-cauti), nvHAP = Math.max(0, hap-vap);
   return {
-    all, patientDays, cvcDays, ucDays, ventDays, bsi, clabsi, uti, cauti, hap, vap,
-    bsiRate: rate(bsi,patientDays,1000), clabsiRate: rate(clabsi,cvcDays,1000), durCVC: rate(cvcDays,patientDays,100),
-    nonDeviceBSI, nonDeviceBSIRate: rate(nonDeviceBSI,patientDays,1000),
-    utiRate: rate(uti,patientDays,1000), cautiRate: rate(cauti,ucDays,1000), durUC: rate(ucDays,patientDays,100),
-    nonCautiUTI, nonCautiUTIRate: rate(nonCautiUTI,patientDays,1000),
-    hapRate: rate(hap,patientDays,1000), vapRate: rate(vap,ventDays,1000), durVent: rate(ventDays,patientDays,100),
-    nvHAP, nvHAPRate: rate(nvHAP,patientDays,1000),
+    all: all, patientDays: patientDays, cvcDays: cvcDays, ucDays: ucDays, ventDays: ventDays,
+    bsi: bsi, clabsi: clabsi, uti: uti, cauti: cauti, hap: hap, vap: vap,
+    bsiRate: rate(bsi, patientDays, 1000), clabsiRate: rate(clabsi, cvcDays, 1000), durCVC: rate(cvcDays, patientDays, 100),
+    nonDeviceBSI: nonDeviceBSI, nonDeviceBSIRate: rate(nonDeviceBSI, patientDays, 1000),
+    utiRate: rate(uti, patientDays, 1000), cautiRate: rate(cauti, ucDays, 1000), durUC: rate(ucDays, patientDays, 100),
+    nonCautiUTI: nonCautiUTI, nonCautiUTIRate: rate(nonCautiUTI, patientDays, 1000),
+    hapRate: rate(hap, patientDays, 1000), vapRate: rate(vap, ventDays, 1000), durVent: rate(ventDays, patientDays, 100),
+    nvHAP: nvHAP, nvHAPRate: rate(nvHAP, patientDays, 1000)
   };
 }
 
 function surgeryTypeTotals(id){
-  const entry = state.surgeryCensus[id] || {days:[], ssiCases:null};
-  const operations = (entry.days||[]).reduce((a,v)=>a+num(v),0);
-  const ssiCases = num(entry.ssiCases);
-  return { operations, ssiCases, rate: rate(ssiCases, operations, 100) };
+  var t = OP_TYPES.find(function(x){ return x.id===id; }) || { id:id, label:id };
+  var entry = (state.surgeryCensus||{})[id] || { days:[], followedUp:null };
+  var operations = (entry.days||[]).reduce(function(a,v){ return a + num(v); }, 0);
+  var followedUp = (entry.followedUp==='' || entry.followedUp===null || entry.followedUp===undefined) ? null : num(entry.followedUp);
+  var ssiCases = (state.ssiCases||[]).filter(function(c){ return c.opType === t.label; }).length;
+  return { id:id, label:t.label, operations: operations, followedUp: followedUp, ssiCases: ssiCases,
+           rateFollowed: (followedUp !== null && followedUp > 0) ? rate(ssiCases, followedUp, 100) : null,
+           ratePerformed: rate(ssiCases, operations, 100) };
 }
 
 function ssiRate(){
-  let cases=0, operations=0;
-  OP_TYPES.forEach(t=>{
-    const tt = surgeryTypeTotals(t.id);
+  var cases = 0, operations = 0, followed = 0, hasFollowed = false;
+  OP_TYPES.forEach(function(t){
+    var tt = surgeryTypeTotals(t.id);
     cases += tt.ssiCases; operations += tt.operations;
+    if(tt.followedUp !== null){ followed += tt.followedUp; hasFollowed = true; }
   });
-  return { cases, operations, rate: rate(cases, operations, 100) };
+  return { cases: cases, operations: operations, followedUp: hasFollowed ? followed : null,
+           rate: (hasFollowed && followed > 0) ? rate(cases, followed, 100) : null,
+           ratePerformed: rate(cases, operations, 100) };
+}
+
+function ssiByClass(){
+  var out = { superficial:0, deep:0, organ:0, unspecified:0 };
+  (state.ssiCases||[]).forEach(function(c){
+    if(c.classification === SSI_CLASS[0]) out.superficial++;
+    else if(c.classification === SSI_CLASS[1]) out.deep++;
+    else if(c.classification === SSI_CLASS[2]) out.organ++;
+    else out.unspecified++;
+  });
+  return out;
 }
 
 function abxTotals(deptId){
@@ -626,23 +775,34 @@ function abxHospitalWide(){
 }
 
 function labSurvSummary(){
-  const cases = state.labCases;
-  const total = cases.length;
-  const isResistant = c => c.resistance && c.resistance!=='لا يوجد' && c.resistance!=='غير معروف';
-  const totalResistant = cases.filter(isResistant).length;
-  const countBy = tag => cases.filter(c=>c.resistance===tag).length;
-  const mdr = countBy('MDR'), xdr = countBy('XDR'), pdr = countBy('PDR'),
-        cre = countBy('CRE'), esbl = countBy('ESBL'), mrsa = countBy('MRSA'),
-        vre = countBy('VRE'), vrsa = countBy('VRSA');
-  const klebsiellaResistant = cases.filter(c=> isResistant(c) && (c.genus||'').toLowerCase().includes('klebsiella')).length;
-  const patientDays = computeTotals().patientDays;
+  var cases = state.labCases || [];
+  var total = cases.length;
+  var isResistant = function(c){ return c.resistance && c.resistance !== 'لا يوجد' && c.resistance !== 'غير معروف'; };
+  var totalResistant = cases.filter(isResistant).length;
+  var countBy = function(tag){ return cases.filter(function(c){ return c.resistance === tag; }).length; };
+  var mdr = countBy('MDR'), xdr = countBy('XDR'), pdr = countBy('PDR');
+  var mech = function(tag){ return cases.filter(function(c){ return (c.mechanisms||[]).indexOf(tag) > -1; }).length; };
+  var cre = mech('CRE'), esbl = mech('ESBL'), mrsa = mech('MRSA'), vre = mech('VRE'), vrsa = mech('VRSA');
+  var klebsiellaResistant = cases.filter(function(c){
+    return isResistant(c) && (String(c.genus||'').toLowerCase().indexOf('klebsiella') > -1 || String(c.genus||'').toLowerCase().indexOf('كليبسيلا') > -1);
+  }).length;
+  var patientDays = computeTotals().patientDays;
+  var rep = state.labReport || {};
+  var reported = {
+    totalCultures: (rep.totalCultures===''||rep.totalCultures===null||rep.totalCultures===undefined) ? null : num(rep.totalCultures),
+    resistant: (rep.resistant===''||rep.resistant===null||rep.resistant===undefined) ? null : num(rep.resistant),
+    klebsiellaResistant: (rep.klebsiellaResistant===''||rep.klebsiellaResistant===null||rep.klebsiellaResistant===undefined) ? null : num(rep.klebsiellaResistant)
+  };
   return {
-    total, totalResistant, mdr, xdr, pdr, cre, esbl, mrsa, vre, vrsa, klebsiellaResistant, patientDays,
+    total: total, totalResistant: totalResistant,
+    mdr: mdr, xdr: xdr, pdr: pdr, cre: cre, esbl: esbl, mrsa: mrsa, vre: vre, vrsa: vrsa,
+    klebsiellaResistant: klebsiellaResistant, patientDays: patientDays,
     resistantRate: rate(totalResistant, patientDays, 1000),
     klebsiellaRate: rate(klebsiellaResistant, patientDays, 1000),
     mdrPct: rate(mdr, totalResistant, 100),
     xdrPct: rate(xdr, totalResistant, 100),
     pdrPct: rate(pdr, totalResistant, 100),
+    reported: reported
   };
 }
 
@@ -662,12 +822,43 @@ function classifyHAI(day, threshold){
 }
 
 function allAlerts(){
-  const list=[];
-  DEPT_INDEXES.forEach(i=>{
-    const d = computeDept(i); const meta = DEPT_META[i]; const label = d.name || meta.name || `قسم ${i+1}`;
-    if(d.alertCVC)  list.push(`${label}: أيام القسطرة المركزية (${d.cvcDays}) أكبر من أيام الإقامة (${d.patientDays})`);
-    if(d.alertUC)   list.push(`${label}: أيام القسطرة البولية (${d.ucDays}) أكبر من أيام الإقامة (${d.patientDays})`);
-    if(d.alertVent) list.push(`${label}: أيام جهاز التنفس (${d.ventDays}) أكبر من أيام الإقامة (${d.patientDays})`);
+  var list = [];
+  (state.departments||[]).forEach(function(d){
+    var c = computeDept(d);
+    var label = c.name || d.id;
+    if(c.alertCVC)  list.push({ kind:'device', text: label + ': أيام القسطرة المركزية (' + c.cvcDays + ') أكبر من أيام الإقامة (' + c.patientDays + ')' });
+    if(c.alertUC)   list.push({ kind:'device', text: label + ': أيام القسطرة البولية (' + c.ucDays + ') أكبر من أيام الإقامة (' + c.patientDays + ')' });
+    if(c.alertVent) list.push({ kind:'device', text: label + ': أيام جهاز التنفس (' + c.ventDays + ') أكبر من أيام الإقامة (' + c.patientDays + ')' });
+    if(d.kind === 'daily' && dailyTotals(d.id).patients === 0 && num(d.patientDaysOverride) > 0)
+      list.push({ kind:'info', text: label + ': أيام الإقامة جاية من رقم شهري مُدخل يدوياً، مش من السجل اليومي' });
+  });
+  (state.labCases||[]).forEach(function(c){
+    var day = calendarDay(c.admissionDate, c.cultureDate);
+    if(day !== null && day < 1) list.push({ kind:'date', text: 'مزرعة قبل الدخول: ' + (c.patientName||'—') + ' (تاريخ المزرعة قبل تاريخ الدخول)' });
+    if(c.resistance === 'لا يوجد' && (c.abxR||[]).length) list.push({ kind:'lab', text: 'تعارض في المقاومة: ' + (c.patientName||'—') + ' مسجّل «لا يوجد» وفيه مضادات مقاومة' });
+    if(!c.genus) list.push({ kind:'lab', text: 'نوع الميكروب ناقص في سجل المعمل: ' + (c.patientName||'—') });
+  });
+  (state.ssiCases||[]).forEach(function(c){
+    if(c.surgeryDate && c.onsetDate && c.onsetDate < c.surgeryDate) list.push({ kind:'date', text: 'عدوى قبل العملية: ' + (c.patientName||'—') });
+    if(c.admissionDate && c.dischargeDate && c.dischargeDate < c.admissionDate) list.push({ kind:'date', text: 'تاريخ خروج قبل الدخول: ' + (c.patientName||'—') });
+  });
+  (state.infectionCases||[]).forEach(function(c){
+    if(c.admissionDate && c.dischargeDate && c.dischargeDate < c.admissionDate) list.push({ kind:'date', text: 'تاريخ خروج قبل الدخول: ' + (c.patientName||'—') });
+  });
+  // outbreak: two or more events with the same organism and the same resistance in the same month
+  var groups = {};
+  var pool = (state.labCases||[]).map(function(c){ return { name:c.patientName, org:c.genus, res:c.resistance, date:c.cultureDate, where:c.dept }; })
+    .concat((state.infectionCases||[]).map(function(c){ return { name:c.patientName, org:c.organism, res:c.resistance, date:c.onsetDate, where:deptName(c.dept) }; }));
+  pool.forEach(function(x){
+    if(!x.org || !x.date) return;
+    var key = String(x.org).trim().toLowerCase() + '|' + String(x.res||'').trim().toLowerCase();
+    (groups[key] = groups[key] || []).push(x);
+  });
+  Object.keys(groups).forEach(function(k){
+    var g = groups[k];
+    if(g.length < 2) return;
+    var names = g.map(function(x){ return x.name || '—'; }).join('، ');
+    list.push({ kind:'outbreak', text: 'تنبيه تفشي: ' + g.length + ' حالات بنفس الميكروب ونفس نمط المقاومة (' + g[0].org + ' / ' + (g[0].res||'—') + '): ' + names });
   });
   return list;
 }
@@ -677,19 +868,17 @@ function allAlerts(){
    ============================================================ */
 const PAGES = [
   {id:'dashboard', icon:'📊', label:'لوحة المتابعة', desc:'نظرة عامة على مؤشرات العدوى المكتسبة من الرعاية الصحية'},
-  {id:'census',    icon:'📅', label:'بيانات العناية المركزة', desc:'سجل أيام المرضى والأجهزة الغازية — يغذي قسم العناية المركزة تلقائياً'},
-  {id:'picuCensus',icon:'🧒', label:'بيانات PICU', desc:'سجل أيام المرضى والأجهزة الغازية — يغذي قسم PICU تلقائياً'},
-  {id:'nicuCensus',icon:'👶', label:'بيانات الحضانة', desc:'سجل يومي حسب فئة وزن الميلاد — يغذي قسم الحضانة تلقائياً'},
+  {id:'census',    icon:'📅', label:'بيانات الأقسام اليومية', desc:'سجل أيام المرضى والأجهزة لكل قسم — هو المصدر الوحيد لأيام الإقامة وأيام الأجهزة'},
   {id:'bsi',       icon:'🩸', label:'BSI & CLABSI', desc:'عدوى مجرى الدم والقسطرة الوريدية المركزية'},
   {id:'uti',       icon:'💧', label:'UTI & CAUTI', desc:'عدوى المسالك البولية والقسطرة البولية'},
   {id:'hap',       icon:'🫁', label:'HAP & VAP', desc:'الالتهاب الرئوي وجهاز التنفس الصناعي'},
-  {id:'surgery',   icon:'🔪', label:'العمليات الجراحية (SSI)', desc:'سجل يومي لكل أنواع العمليات المرصودة + حالات ومعدلات SSI لكل نوع'},
-  {id:'caseLog',   icon:'🧫', label:'سجل حالات العدوى', desc:'بيانات كل حالة عدوى بالاسم — العناية المركزة والحضانة (السرد الخطي)'},
+  {id:'surgery',   icon:'🔪', label:'العمليات الجراحية (SSI)', desc:'سجل العمليات اليومي + سرد حالات SSI ومعدلاتها'},
+  {id:'caseLog',   icon:'🧫', label:'سرد حالات العدوى', desc:'بيانات كل حالة عدوى بالاسم، بحقول نموذج القسم (رعاية / حضانة)'},
+  {id:'labSurv',   icon:'🧪', label:'الترصد المعملي', desc:'سرد نتائج المزارع والحساسية للمضادات + استمارة 8 و9'},
   {id:'abx',       icon:'💊', label:'متابعة المضادات الحيوية', desc:'سجل يومي لاستخدام المضادات الحيوية حسب القسم'},
-  {id:'labSurv',   icon:'🧪', label:'الترصد المعملي', desc:'سرد نتائج المزارع والمقاومة الميكروبية — معدل الميكروبات المقاومة'},
   {id:'archive',   icon:'🗄️', label:'الأرشيف الشهري', desc:'سجل ثابت لكل الشهور المقفولة — للاطلاع والتنزيل فقط'},
   {id:'admin',     icon:'🛡️', label:'لوحة المشرف', desc:'الموافقة على حسابات المنشآت والاطلاع على بيانات أي منشأة', adminOnly:true},
-  {id:'settings',  icon:'⚙️', label:'بيانات المنشأة والتعريفات', desc:'بيانات الغلاف، التعريفات، ودليل المعادلات'},
+  {id:'settings',  icon:'⚙️', label:'بيانات المنشأة والتعريفات', desc:'بيانات الغلاف، الأقسام، التعريفات، ودليل المعادلات'},
 ];
 let currentPage = 'dashboard';
 
@@ -732,52 +921,68 @@ function trendBlock(current, prevKey, label){
   return `<div class="trend flat">→ ثابت عن الشهر السابق (${p})</div>`;
 }
 
-function kpiCard(label, value, unit, stateClass='', trendHtml=''){
+function kpiCard(label, value, unit, stateClass, trendHtml, traceHtml){
+  stateClass = stateClass || ''; trendHtml = trendHtml || ''; traceHtml = traceHtml || '';
   return `<div class="card kpi-card ${stateClass}">
     <div class="label">${label}</div>
     <div class="value">${value}</div>
     <div class="unit">${unit}</div>
+    ${traceHtml}
     ${trendHtml}
   </div>`;
 }
 
+function traceLine(nText, dText, mult, result){
+  if(!dText || num(dText) === 0) return '<div class="trace">مفيش مقام لسه (المقام صفر)</div>';
+  return '<div class="trace">' + nText + ' ÷ ' + dText + ' × ' + mult + ' = ' + (result===null||result===undefined?'—':fmt(result)) + '</div>';
+}
+function tracePct(nText, dText, result){
+  if(!dText || num(dText) === 0) return '<div class="trace">مفيش مقام لسه (المقام صفر)</div>';
+  if(result===null||result===undefined) return '<div class="trace">' + nText + ' ÷ ' + dText + ' × 100 = —</div>';
+  return '<div class="trace">' + nText + ' ÷ ' + dText + ' × 100 = ' + fmt(result) + '% · النسبة ' + fmt(result/100, 2) + '</div>';
+}
+
 function viewDashboard(){
   const t = computeTotals(); const ssi = ssiRate(); const alerts = allAlerts();
+  const cls = ssiByClass();
   let html = '';
 
   html += `<div class="card section">
     <h2>🚨 تنبيهات جودة البيانات <span class="tag">${alerts.length} تنبيه</span></h2>`;
   if(alerts.length===0){
-    html += `<div class="ok-banner">✓ كل البيانات سليمة — لا توجد حالات أيام جهاز أكبر من أيام إقامة</div>`;
+    html += `<div class="ok-banner">✓ لا توجد تنبيهات: أيام الأجهزة لا تتجاوز أيام الإقامة، ولا تواريخ متناقضة</div>`;
   } else {
-    html += `<div class="alert-list">` + alerts.map(a=>`<div class="alert-item">⚠ ${a}</div>`).join('') + `</div>`;
+    html += `<div class="alert-list">` + alerts.slice(0,12).map(function(a){
+      var mark = a.kind==='outbreak' ? '🦠' : (a.kind==='info' ? 'ℹ️' : '⚠');
+      return `<div class="alert-item">${mark} ${a.text}</div>`;
+    }).join('') + (alerts.length>12 ? `<div class="note">و${alerts.length-12} تنبيه آخر، تظهر كاملة في شاشة السجلات</div>` : '') + `</div>`;
   }
   html += `</div>`;
 
   html += `<div class="card section">
     <h2>أولاً: المؤشرات المرتبطة بالأجهزة <span class="tag">Device-Associated</span></h2>
     <div class="grid kpi">
-      ${kpiCard('إجمالي حالات CAUTI', t.cauti, 'حالة', '', trendBlock(t.cauti,'cauti'))}
-      ${kpiCard('معدل CAUTI', fmt(t.cautiRate), 'لكل 1000 يوم قسطرة بولية')}
-      ${kpiCard('نسبة استخدام القسطرة البولية', fmt(t.durUC)+'%', 'DUR')}
-      ${kpiCard('إجمالي حالات CLABSI', t.clabsi, 'حالة', '', trendBlock(t.clabsi,'clabsi'))}
-      ${kpiCard('معدل CLABSI', fmt(t.clabsiRate), 'لكل 1000 يوم قسطرة مركزية')}
-      ${kpiCard('نسبة استخدام القسطرة المركزية', fmt(t.durCVC)+'%', 'DUR')}
-      ${kpiCard('إجمالي حالات VAP', t.vap, 'حالة', '', trendBlock(t.vap,'vap'))}
-      ${kpiCard('معدل VAP', fmt(t.vapRate), 'لكل 1000 يوم جهاز تنفس')}
-      ${kpiCard('نسبة استخدام جهاز التنفس', fmt(t.durVent)+'%', 'DUR')}
+      ${kpiCard('إجمالي حالات CAUTI', t.cauti, 'حالة', '', trendBlock(t.cauti,'cauti'), '')}
+      ${kpiCard('معدل CAUTI', fmt(t.cautiRate), 'لكل 1000 يوم قسطرة بولية', '', '', traceLine(t.cauti, t.ucDays, 1000, t.cautiRate))}
+      ${kpiCard('نسبة استخدام القسطرة البولية', fmt(t.durUC)+'%', 'DUR', '', '', tracePct(t.ucDays, t.patientDays, t.durUC))}
+      ${kpiCard('إجمالي حالات CLABSI', t.clabsi, 'حالة', '', trendBlock(t.clabsi,'clabsi'), '')}
+      ${kpiCard('معدل CLABSI', fmt(t.clabsiRate), 'لكل 1000 يوم قسطرة مركزية', '', '', traceLine(t.clabsi, t.cvcDays, 1000, t.clabsiRate))}
+      ${kpiCard('نسبة استخدام القسطرة المركزية', fmt(t.durCVC)+'%', 'DUR', '', '', tracePct(t.cvcDays, t.patientDays, t.durCVC))}
+      ${kpiCard('إجمالي حالات VAP', t.vap, 'حالة', '', trendBlock(t.vap,'vap'), '')}
+      ${kpiCard('معدل VAP', fmt(t.vapRate), 'لكل 1000 يوم جهاز تنفس', '', '', traceLine(t.vap, t.ventDays, 1000, t.vapRate))}
+      ${kpiCard('نسبة استخدام جهاز التنفس', fmt(t.durVent)+'%', 'DUR', '', '', tracePct(t.ventDays, t.patientDays, t.durVent))}
     </div>
   </div>`;
 
   html += `<div class="card section">
     <h2>ثانياً: المؤشرات غير المرتبطة بالأجهزة <span class="tag">Non-Device</span></h2>
     <div class="grid kpi">
-      ${kpiCard('BSI غير مرتبطة بقسطرة مركزية', t.nonDeviceBSI, 'حالة · معدل '+fmt(t.nonDeviceBSIRate)+' /1000 يوم إقامة')}
-      ${kpiCard('UTI غير مرتبطة بقسطرة', t.nonCautiUTI, 'حالة · معدل '+fmt(t.nonCautiUTIRate)+' /1000 يوم إقامة')}
-      ${kpiCard('HAP غير مرتبط بجهاز تنفس (NV-HAP)', t.nvHAP, 'حالة · معدل '+fmt(t.nvHAPRate)+' /1000 يوم إقامة')}
-      ${kpiCard('SSI (عدوى موقع الجراحة)', ssi.cases, 'حالة · معدل '+fmt(ssi.rate)+' /100 عملية')}
+      ${kpiCard('BSI غير مرتبطة بقسطرة مركزية', t.nonDeviceBSI, 'حالة', '', '', traceLine(t.nonDeviceBSI, t.patientDays, 1000, t.nonDeviceBSIRate))}
+      ${kpiCard('UTI غير مرتبطة بقسطرة', t.nonCautiUTI, 'حالة', '', '', traceLine(t.nonCautiUTI, t.patientDays, 1000, t.nonCautiUTIRate))}
+      ${kpiCard('HAP غير مرتبط بجهاز تنفس (NV-HAP)', t.nvHAP, 'حالة', '', '', traceLine(t.nvHAP, t.patientDays, 1000, t.nvHAPRate))}
+      ${kpiCard('SSI (عدوى موقع الجراحة)', ssi.cases, 'حالة', '', '', traceLine(ssi.cases, ssi.operations, 100, ssi.rate))}
     </div>
-    <div class="note">ملاحظة: "غير المرتبطة بالجهاز" = إجمالي الحالات ناقص الحالات المرتبطة بالجهاز (مثال: BSI غير المرتبطة = إجمالي BSI − CLABSI).</div>
+    <div class="note">"غير المرتبطة بالجهاز" = إجمالي الحالات ناقص الحالات المرتبطة بالجهاز (مثال: BSI غير المرتبطة = إجمالي BSI − CLABSI). كل رقم هنا ماشي من سجل الحالات، ومفيش رقم مكتوب مرتين.</div>
   </div>`;
 
   const hw = abxHospitalWide();
@@ -787,11 +992,7 @@ function viewDashboard(){
     <div class="grid kpi">
       ${kpiCard('إجمالي وصفات المضادات', hw.prescriptions, 'وصفة (كل الأقسام)')}
       ${kpiCard('وصفات فئة الإتاحة (Access)', hw.group1, 'وصفة')}
-      <div class="card kpi-card ${accessStateClass}">
-        <div class="label">نسبة استخدام فئة الإتاحة (Access)</div>
-        <div class="value">${fmt(hw.accessRate)}%</div>
-        <div class="unit">الهدف الموصى به من WHO: 60% أو أكثر</div>
-      </div>
+      ${kpiCard('نسبة استخدام فئة الإتاحة (Access)', fmt(hw.accessRate)+'%', 'الهدف الموصى به من WHO: 60% أو أكثر', accessStateClass, '', tracePct(hw.group1, hw.prescriptions, hw.accessRate))}
     </div>
   </div>`;
 
@@ -823,24 +1024,42 @@ function viewDashboard(){
 /* ============================================================
    VIEW: CENSUS (تجميع بيانات)
    ============================================================ */
-function viewCensus(key='census'){
-  const isPicu = key==='picuCensus';
-  const deptName = isPicu ? 'PICU' : 'العناية المركزة';
-  const t = censusTotals(key);
-  let rows = state[key].days.map((d,i)=>`
-    <tr>
-      <td>${d.day}</td>
-      <td><input type="number" min="0" data-i="${i}" data-f="patients" value="${d.patients??''}"></td>
-      <td><input type="number" min="0" data-i="${i}" data-f="uc" value="${d.uc??''}"></td>
-      <td><input type="number" min="0" data-i="${i}" data-f="tempCVC" value="${d.tempCVC??''}"></td>
-      <td><input type="number" min="0" data-i="${i}" data-f="permCVC" value="${d.permCVC??''}"></td>
-      <td><input type="number" min="0" data-i="${i}" data-f="vent" value="${d.vent??''}"></td>
-    </tr>`).join('');
+let currentCensusDept = null;
+
+function viewCensus(){
+  const deps = state.departments || [];
+  if(!deps.length){ document.getElementById('view').innerHTML = '<div class="card section"><h2>مفيش أقسام</h2><div class="note">أضف الأقسام من «بيانات المنشأة والتعريفات».</div></div>'; return; }
+  if(!currentCensusDept || !deptById(currentCensusDept)) currentCensusDept = deps[0].id;
+  const d = deptById(currentCensusDept);
+
+  const tabs = deps.map(function(x){
+    return `<button class="btn ${x.id===currentCensusDept?'':'ghost'} small" data-dept="${x.id}" style="margin-left:6px; margin-bottom:6px;">${x.name||'بدون اسم'}</button>`;
+  }).join('');
+
+  if(d.kind === 'weight'){ viewNicuCensus(d); return; }
+
+  const c = (state.census||{})[d.id] || defaultCensusDays();
+  const t = dailyTotals(d.id);
+  const rows = (c.days||[]).map(function(x,i){
+    return `<tr>
+      <td>${x.day}</td>
+      <td><input type="number" min="0" data-i="${i}" data-f="patients" value="${x.patients??''}"></td>
+      <td><input type="number" min="0" data-i="${i}" data-f="uc" value="${x.uc??''}"></td>
+      <td><input type="number" min="0" data-i="${i}" data-f="tempCVC" value="${x.tempCVC??''}"></td>
+      <td><input type="number" min="0" data-i="${i}" data-f="permCVC" value="${x.permCVC??''}"></td>
+      <td><input type="number" min="0" data-i="${i}" data-f="vent" value="${x.vent??''}"></td>
+    </tr>`;
+  }).join('');
 
   document.getElementById('view').innerHTML = `
     <div class="card section">
-      <h2>سجل أيام ${deptName} اليومي <span class="tag">يغذي قسم "${deptName}" تلقائياً</span></h2>
-      <div style="max-height:480px; overflow:auto; border:1px solid var(--border); border-radius:8px;">
+      <h2>القسم</h2>
+      <div style="margin-bottom:6px;">${tabs}</div>
+      <div class="note">ده المصدر الوحيد لأيام الإقامة وأيام الأجهزة في كل الحسابات. املأه كل يوم، أو املأ آخر الشهر بالأرقام اليومية.</div>
+    </div>
+    <div class="card section">
+      <h2>سجل أيام ${d.name||'القسم'} اليومي <span class="tag">31 يوم</span></h2>
+      <div style="max-height:480px; overflow:auto; border:1px solid var(--border); border-radius:14px;">
       <table class="wide">
         <thead><tr>
           <th>اليوم</th><th>عدد المرضى</th><th>مرضى بقسطرة بولية</th>
@@ -852,15 +1071,23 @@ function viewCensus(key='census'){
         </tr></tfoot>
       </table>
       </div>
+      <div class="row2" style="margin-top:12px;">
+        <div class="field"><label>أيام إقامة إجمالية مُدخلة يدوياً (تُستخدم فقط لو السجل اليومي فاضي)</label>
+          <input type="number" min="0" id="pdOverride" value="${d.patientDaysOverride??''}"></div>
+        <div class="field"><label>&nbsp;</label>
+          <div class="note" style="margin:0;">لو عندك الشهر كله بأرقامه الإجمالية بس، اكتب أيام الإقامة هنا، وهيظهر تنبيه إن الرقم مش من السجل اليومي.</div></div>
+      </div>
     </div>`;
 
-  document.getElementById('view').querySelectorAll('input').forEach(inp=>{
-    inp.addEventListener('input', ()=>{
+  document.getElementById('view').querySelectorAll('button[data-dept]').forEach(function(b){
+    b.addEventListener('click', function(){ currentCensusDept = b.dataset.dept; viewCensus(); });
+  });
+  document.getElementById('view').querySelectorAll('input[data-i]').forEach(function(inp){
+    inp.addEventListener('input', function(){
       const i = +inp.dataset.i, f = inp.dataset.f;
-      state[key].days[i][f] = inp.value===''? null : inp.value;
+      state.census[d.id].days[i][f] = inp.value===''? null : inp.value;
       queueSave();
-      // live-update footer totals + linked department row without a full re-render (keeps focus)
-      const tt = censusTotals(key);
+      const tt = dailyTotals(d.id);
       const totalsRow = document.querySelector('#view tfoot tr');
       totalsRow.children[1].textContent = tt.patients;
       totalsRow.children[2].textContent = tt.uc;
@@ -869,6 +1096,8 @@ function viewCensus(key='census'){
       totalsRow.children[5].textContent = tt.vent;
     });
   });
+  const ov = document.getElementById('pdOverride');
+  if(ov) ov.addEventListener('change', function(){ d.patientDaysOverride = ov.value===''? null : ov.value; queueSave(); showToast('تم الحفظ'); });
 }
 
 /* ============================================================
@@ -876,54 +1105,59 @@ function viewCensus(key='census'){
    ============================================================ */
 let currentNicuWeight = 'w1';
 
-function viewNicuCensus(){
+function viewNicuCensus(dept){
+  const d = dept || (state.departments||[]).find(function(x){ return x.kind==='weight'; });
+  const deps = state.departments || [];
+  const tabs = deps.map(function(x){
+    return `<button class="btn ${d && x.id===d.id?'':'ghost'} small" data-dept="${x.id}" style="margin-left:6px; margin-bottom:6px;">${x.name||'بدون اسم'}</button>`;
+  }).join('');
   const combined = nicuCensusTotals();
-  const perWeight = WEIGHT_CATS.map(w=>({...w, t: nicuCensusTotalsByWeight(w.id)}));
-
-  const tabs = WEIGHT_CATS.map(w=>`
-    <button class="btn ${w.id===currentNicuWeight?'':'ghost'} small" data-weight="${w.id}" style="margin-left:6px; margin-bottom:6px;">${w.label}</button>
-  `).join('');
-
-  const summaryRows = perWeight.map(w=>`
-    <tr>
-      <td>${w.label}</td><td>${w.t.pts}</td><td>${w.t.uc}</td><td>${w.t.cl}</td><td>${w.t.mv}</td>
-    </tr>`).join('');
-
+  const perWeight = WEIGHT_CATS.map(function(w){ return Object.assign({}, w, { t: nicuCensusTotalsByWeight(w.id) }); });
+  const summaryRows = perWeight.map(function(w){
+    return `<tr><td>${w.label}</td><td>${w.t.pts}</td><td>${w.t.uc}</td><td>${w.t.cl}</td><td>${w.t.mv}</td></tr>`;
+  }).join('');
   const days = state.nicuCensus[currentNicuWeight];
-  const rows = days.map((d,i)=>`
-    <tr>
-      <td>${d.day}</td>
-      <td><input type="number" min="0" data-i="${i}" data-f="pts" value="${d.pts??''}"></td>
-      <td><input type="number" min="0" data-i="${i}" data-f="uc" value="${d.uc??''}"></td>
-      <td><input type="number" min="0" data-i="${i}" data-f="cl" value="${d.cl??''}"></td>
-      <td><input type="number" min="0" data-i="${i}" data-f="mv" value="${d.mv??''}"></td>
-    </tr>`).join('');
+  const rows = days.map(function(x,i){
+    return `<tr>
+      <td>${x.day}</td>
+      <td><input type="number" min="0" data-i="${i}" data-f="pts" value="${x.pts??''}"></td>
+      <td><input type="number" min="0" data-i="${i}" data-f="uc" value="${x.uc??''}"></td>
+      <td><input type="number" min="0" data-i="${i}" data-f="cl" value="${x.cl??''}"></td>
+      <td><input type="number" min="0" data-i="${i}" data-f="mv" value="${x.mv??''}"></td>
+    </tr>`;
+  }).join('');
   const wt = nicuCensusTotalsByWeight(currentNicuWeight);
+  const tabsW = WEIGHT_CATS.map(function(w){
+    return `<button class="btn ${w.id===currentNicuWeight?'':'ghost'} small" data-weight="${w.id}" style="margin-left:6px; margin-bottom:6px;">${w.label}</button>`;
+  }).join('');
 
   document.getElementById('view').innerHTML = `
-    <div class="grid kpi" style="margin-bottom:18px;">
-      ${kpiCard('إجمالي أيام المرضى (كل الفئات)', combined.pts, 'يوم مريض').replace('<div class="value">', `<div class="value" id="kpiNicuPts">`)}
-      ${kpiCard('إجمالي أيام القسطرة المركزية', combined.cl, 'يوم').replace('<div class="value">', `<div class="value" id="kpiNicuCl">`)}
-      ${kpiCard('إجمالي أيام القسطرة البولية', combined.uc, 'يوم').replace('<div class="value">', `<div class="value" id="kpiNicuUc">`)}
-      ${kpiCard('إجمالي أيام جهاز التنفس', combined.mv, 'يوم').replace('<div class="value">', `<div class="value" id="kpiNicuMv">`)}
+    <div class="card section">
+      <h2>القسم</h2>
+      <div style="margin-bottom:6px;">${tabs}</div>
+      <div class="note">الحضانة بتتجمع من فئات الوزن الخمسة، ومجموعها هو أيام الإقامة وأيام الأجهزة في كل الحسابات.</div>
     </div>
-
+    <div class="grid kpi" style="margin-bottom:12px;">
+      ${kpiCard('إجمالي أيام المرضى (كل الفئات)', combined.pts, 'يوم مريض')}
+      ${kpiCard('إجمالي أيام القسطرة المركزية', combined.cl, 'يوم')}
+      ${kpiCard('إجمالي أيام القسطرة البولية', combined.uc, 'يوم')}
+      ${kpiCard('إجمالي أيام جهاز التنفس', combined.mv, 'يوم')}
+    </div>
     <div class="card section">
       <h2>ملخص فئات الوزن <span class="tag">تلقائي</span></h2>
       <div style="overflow:auto;">
       <table>
-        <thead><tr><th>فئة الوزن</th><th>Pts (أيام مرضى)</th><th>U/C (أيام قسطرة بولية)</th><th>CL (أيام قسطرة مركزية)</th><th>MV (أيام جهاز تنفس)</th></tr></thead>
+        <thead><tr><th>فئة الوزن</th><th>أيام مرضى</th><th>أيام قسطرة بولية</th><th>أيام قسطرة مركزية</th><th>أيام جهاز تنفس</th></tr></thead>
         <tbody id="nicuSummaryBody">${summaryRows}</tbody>
       </table>
       </div>
     </div>
-
     <div class="card section">
-      <h2>📅 السجل اليومي حسب فئة الوزن <span class="tag">يغذي قسم "الحضانة" تلقائياً</span></h2>
-      <div style="margin-bottom:10px;">${tabs}</div>
-      <div style="max-height:440px; overflow:auto; border:1px solid var(--border); border-radius:8px;">
+      <h2>📅 السجل اليومي حسب فئة الوزن</h2>
+      <div style="margin-bottom:10px;">${tabsW}</div>
+      <div style="max-height:440px; overflow:auto; border:1px solid var(--border); border-radius:14px;">
       <table>
-        <thead><tr><th>اليوم</th><th>Pts</th><th>U/C</th><th>CL</th><th>MV</th></tr></thead>
+        <thead><tr><th>اليوم</th><th>أيام مرضى</th><th>قسطرة بولية</th><th>قسطرة مركزية</th><th>جهاز تنفس</th></tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr style="font-weight:800; background:var(--teal-light);">
           <td>الإجمالي</td><td>${wt.pts}</td><td>${wt.uc}</td><td>${wt.cl}</td><td>${wt.mv}</td>
@@ -932,39 +1166,26 @@ function viewNicuCensus(){
       </div>
     </div>`;
 
-  document.getElementById('view').querySelectorAll('button[data-weight]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{ currentNicuWeight = btn.dataset.weight; viewNicuCensus(); });
+  document.getElementById('view').querySelectorAll('button[data-dept]').forEach(function(b){
+    b.addEventListener('click', function(){ currentCensusDept = b.dataset.dept; viewCensus(); });
   });
-  document.getElementById('view').querySelectorAll('input').forEach(inp=>{
-    inp.addEventListener('input', ()=>{
+  document.getElementById('view').querySelectorAll('button[data-weight]').forEach(function(b){
+    b.addEventListener('click', function(){ currentNicuWeight = b.dataset.weight; viewNicuCensus(d); });
+  });
+  document.getElementById('view').querySelectorAll('input').forEach(function(inp){
+    inp.addEventListener('input', function(){
       const i = +inp.dataset.i, f = inp.dataset.f;
       state.nicuCensus[currentNicuWeight][i][f] = inp.value===''? null : inp.value;
       queueSave();
-
-      // live-update: daily-table footer for the active weight category
-      const t = nicuCensusTotalsByWeight(currentNicuWeight);
+      const tt = nicuCensusTotalsByWeight(currentNicuWeight);
       const totalsRow = document.querySelector('#view tfoot tr');
-      totalsRow.children[1].textContent = t.pts;
-      totalsRow.children[2].textContent = t.uc;
-      totalsRow.children[3].textContent = t.cl;
-      totalsRow.children[4].textContent = t.mv;
-
-      // live-update: the matching row in the "ملخص فئات الوزن" summary table
-      const rowIndex = WEIGHT_CATS.findIndex(w=>w.id===currentNicuWeight);
+      totalsRow.children[1].textContent = tt.pts;
+      totalsRow.children[2].textContent = tt.uc;
+      totalsRow.children[3].textContent = tt.cl;
+      totalsRow.children[4].textContent = tt.mv;
+      const rowIndex = WEIGHT_CATS.findIndex(function(w){ return w.id===currentNicuWeight; });
       const summaryRow = document.querySelectorAll('#nicuSummaryBody tr')[rowIndex];
-      if(summaryRow){
-        summaryRow.children[1].textContent = t.pts;
-        summaryRow.children[2].textContent = t.uc;
-        summaryRow.children[3].textContent = t.cl;
-        summaryRow.children[4].textContent = t.mv;
-      }
-
-      // live-update: the 4 top KPI cards (combined across all weight categories)
-      const c = nicuCensusTotals();
-      document.getElementById('kpiNicuPts').textContent = c.pts;
-      document.getElementById('kpiNicuCl').textContent = c.cl;
-      document.getElementById('kpiNicuUc').textContent = c.uc;
-      document.getElementById('kpiNicuMv').textContent = c.mv;
+      if(summaryRow){ summaryRow.children[1].textContent = tt.pts; summaryRow.children[2].textContent = tt.uc; summaryRow.children[3].textContent = tt.cl; summaryRow.children[4].textContent = tt.mv; }
     });
   });
 }
@@ -1001,33 +1222,18 @@ const DEVICE_CONFIG = {
 
 function viewDevice(kind){
   const cfg = DEVICE_CONFIG[kind];
-  const computed = DEPT_INDEXES.map(computeDept);
+  const computed = (state.departments||[]).map(computeDept);
   const totals = computeTotals();
 
-  let rows = computed.map((d,i)=>{
-    const meta = DEPT_META[i];
-    const nameField = meta.censusLinked
-      ? `<b>${d.name}</b> <span style="color:var(--muted); font-size:11px;">(مربوط بالبيانات اليومية)</span>`
-      : `<input type="text" data-i="${i}" data-f="name" value="${state.depts[i].name||''}" placeholder="اسم القسم">`;
-    const patientDaysCell = meta.censusLinked
-      ? `<input class="locked" value="${d.patientDays}" disabled>`
-      : `<input type="number" min="0" data-i="${i}" data-f="patientDays" value="${state.depts[i].patientDays??''}">`;
-    const dayCell = meta.censusLinked
-      ? `<input class="locked" value="${d[cfg.dayKey]}" disabled>`
-      : `<input type="number" min="0" data-i="${i}" data-f="${cfg.dayKey}" value="${state.depts[i][cfg.dayKey]??''}">`;
-    const alertBadge = d[cfg.alertKey] ? `<span class="badge review">⚠ تنبيه</span>` : `<span class="badge ok">✓ سليم</span>`;
-    const caseCell = meta.censusLinked
-      ? `<input class="locked" value="${d[cfg.caseKey]}" disabled title="محسوب تلقائياً من سجل حالات العدوى">`
-      : `<input type="number" min="0" data-i="${i}" data-f="${cfg.caseKey}" value="${state.depts[i][cfg.caseKey]??''}">`;
-    const devCaseCell = meta.censusLinked
-      ? `<input class="locked" value="${d[cfg.devCaseKey]}" disabled title="محسوب تلقائياً من سجل حالات العدوى">`
-      : `<input type="number" min="0" data-i="${i}" data-f="${cfg.devCaseKey}" value="${state.depts[i][cfg.devCaseKey]??''}">`;
+  const rows = computed.map(function(d){
+    const alertBadge = d[cfg.alertKey] ? '<span class="badge review">⚠ تنبيه</span>' : '<span class="badge ok">✓ سليم</span>';
+    const pdNote = (d.kind!=='weight' && !d.patientDaysFromDaily && d.patientDays>0) ? ' <span style="color:var(--amber); font-size:10.5px;">(يدوي)</span>' : '';
     return `<tr>
-      <td>${nameField}</td>
-      <td>${patientDaysCell}</td>
-      <td>${caseCell}</td>
-      <td>${dayCell}</td>
-      <td>${devCaseCell}</td>
+      <td><b>${d.name||'بدون اسم'}</b></td>
+      <td>${d.patientDays}${pdNote}</td>
+      <td>${d[cfg.caseKey]}</td>
+      <td>${d[cfg.dayKey]}</td>
+      <td>${d[cfg.devCaseKey]}</td>
       <td>${fmt(d[cfg.devRateKey])}</td>
       <td>${fmt(d[cfg.durKey])}%</td>
       <td>${d[cfg.ndKey]} <span style="color:var(--muted); font-size:11px;">(${fmt(d[cfg.ndRateKey])})</span></td>
@@ -1036,15 +1242,15 @@ function viewDevice(kind){
   }).join('');
 
   document.getElementById('view').innerHTML = `
-    <div class="grid kpi" style="margin-bottom:18px;">
+    <div class="grid kpi" style="margin-bottom:12px;">
       ${kpiCard('إجمالي '+cfg.devCaseLabel, totals[cfg.devCaseKey], 'حالة')}
-      ${kpiCard('معدل '+cfg.devCaseLabel, fmt(totals[cfg.devRateKey]), 'لكل 1000 '+cfg.unit)}
-      ${kpiCard('نسبة الاستخدام (DUR)', fmt(totals[cfg.durKey])+'%', 'أيام الجهاز / أيام الإقامة')}
-      ${kpiCard(cfg.ndLabel, totals[cfg.ndKey], 'حالة · معدل '+fmt(totals[cfg.ndRateKey]))}
+      ${kpiCard('معدل '+cfg.devCaseLabel, fmt(totals[cfg.devRateKey]), 'لكل 1000 '+cfg.unit, '', '', traceLine(totals[cfg.devCaseKey], totals[cfg.dayKey], 1000, totals[cfg.devRateKey]))}
+      ${kpiCard('نسبة الاستخدام (DUR)', fmt(totals[cfg.durKey])+'%', 'أيام الجهاز ÷ أيام الإقامة', '', '', tracePct(totals[cfg.dayKey], totals.patientDays, totals[cfg.durKey]))}
+      ${kpiCard(cfg.ndLabel, totals[cfg.ndKey], 'حالة', '', '', traceLine(totals[cfg.ndKey], totals.patientDays, 1000, totals[cfg.ndRateKey]))}
     </div>
     <div class="card section">
       <h2>${cfg.title} — بيانات الأقسام</h2>
-      <div class="note">أعداد الحالات لأقسام "العناية المركزة" و"الحضانة" بقت تُحسب تلقائياً من "سجل حالات العدوى" (حسب تصنيف كل حالة، وفقط الحالات المؤهلة من اليوم الثالث فأكثر) — لا حاجة لإدخالها هنا يدوياً.</div>
+      <div class="note">كل الأعداد هنا محسوبة من «بيانات الأقسام اليومية» و«سرد حالات العدوى». مفيش خانة تتكتب مرتين، وأي رقم تقدر ترجع لأصله من الشاشتين دول.</div>
       <div style="overflow:auto;">
       <table>
         <thead><tr>
@@ -1055,14 +1261,6 @@ function viewDevice(kind){
       </table>
       </div>
     </div>`;
-
-  document.getElementById('view').querySelectorAll('input:not(.locked)').forEach(inp=>{
-    inp.addEventListener('change', ()=>{
-      const i = +inp.dataset.i, f = inp.dataset.f;
-      state.depts[i][f] = inp.value===''? (f==='name'? '': null) : inp.value;
-      queueSave(); viewDevice(kind);
-    });
-  });
 }
 
 /* ============================================================
@@ -1070,148 +1268,178 @@ function viewDevice(kind){
    ============================================================ */
 function viewSurgery(){
   const s = ssiRate();
-  const typeRows = OP_TYPES.map(t=>{
+  const cls = ssiByClass();
+  const typeRows = OP_TYPES.map(function(t){
     const tt = surgeryTypeTotals(t.id);
     return `<tr>
       <td>${t.label}</td>
       <td>${tt.operations}</td>
-      <td><input type="number" min="0" data-ssi="${t.id}" value="${state.surgeryCensus[t.id].ssiCases??''}"></td>
-      <td>${fmt(tt.rate)}</td>
+      <td><input type="number" min="0" data-fu="${t.id}" value="${tt.followedUp===null?'':tt.followedUp}" placeholder="—" style="max-width:90px;"></td>
+      <td><b>${tt.ssiCases}</b></td>
+      <td>${tt.rateFollowed===null?'—':fmt(tt.rateFollowed)}</td>
+      <td>${fmt(tt.ratePerformed)}</td>
+    </tr>`;
+  }).join('');
+
+  const listRows = (state.ssiCases||[]).map(function(c){
+    return `<tr>
+      <td>${c.patientName||'—'}</td><td>${c.fileNumber||'—'}</td><td>${c.age||'—'}</td>
+      <td>${c.admissionDate||'—'}</td><td>${c.surgeryDate||'—'}</td><td>${c.onsetDate||'—'}</td>
+      <td>${c.opType||'—'}</td><td>${c.surgeon||'—'}</td><td>${c.classification||'—'}</td>
+      <td>${c.organism||'—'}</td><td>${c.resistance||'—'}</td>
+      <td style="max-width:150px; white-space:normal;">${c.notes||'—'}</td>
+      <td><button class="btn danger small" data-delssi="${c.id}">حذف</button></td>
     </tr>`;
   }).join('');
 
   document.getElementById('view').innerHTML = `
-    <div class="grid kpi" style="margin-bottom:18px;">
-      ${kpiCard('إجمالي حالات SSI', s.cases, 'حالة')}
-      ${kpiCard('إجمالي العمليات', s.operations, 'عملية (كل الأنواع)')}
-      ${kpiCard('معدل SSI الكلي', fmt(s.rate), 'لكل 100 عملية جراحية')}
+    <div class="grid kpi" style="margin-bottom:12px;">
+      ${kpiCard('إجمالي حالات SSI', s.cases, 'حالة (من سرد الحالات)')}
+      ${kpiCard('عمليات تمت متابعتها', s.followedUp===null?'—':s.followedUp, 'مقام المعدل الرسمي')}
+      ${kpiCard('معدل SSI', s.rate===null?'—':fmt(s.rate), 'لكل 100 عملية تمت متابعتها', '', '', s.rate===null?'<div class="trace">املا عدد العمليات التي تمت متابعتها في الجدول تحت</div>':traceLine(s.cases, s.followedUp, 100, s.rate))}
+      ${kpiCard('عمليات مُجراة (للمقارنة)', s.operations, 'مش مقام المعدل', '', '', s.ratePerformed===null?'':'<div class="trace">لو قسمنا عليها: ' + fmt(s.ratePerformed) + ' /100</div>')}
     </div>
 
     <div class="card section">
       <h2>📋 السجل اليومي لعدد العمليات — كل الأنواع الخاضعة للترصد</h2>
-      <div style="max-height:480px; overflow:auto; border:1px solid var(--border); border-radius:8px;">
+      <div style="max-height:480px; overflow:auto; border:1px solid var(--border); border-radius:14px;">
       <table class="wide">
-        <thead><tr><th>اليوم</th>${OP_TYPES.map(t=>`<th>${t.label}</th>`).join('')}</tr></thead>
+        <thead><tr><th>اليوم</th>${OP_TYPES.map(function(t){ return `<th>${t.label}</th>`; }).join('')}</tr></thead>
         <tbody>
-          ${Array.from({length:31},(_,i)=>`
-            <tr>
-              <td>${i+1}</td>
-              ${OP_TYPES.map(t=>`<td><input type="number" min="0" data-day="${i}" data-type="${t.id}" value="${state.surgeryCensus[t.id].days[i]??''}"></td>`).join('')}
-            </tr>`).join('')}
+          ${Array.from({length:31},function(_,i){
+            return `<tr><td>${i+1}</td>` + OP_TYPES.map(function(t){
+              return `<td><input type="number" min="0" data-day="${i}" data-type="${t.id}" value="${state.surgeryCensus[t.id].days[i]??''}"></td>`;
+            }).join('') + `</tr>`;
+          }).join('')}
         </tbody>
         <tfoot><tr style="font-weight:800; background:var(--teal-light);">
           <td>الإجمالي</td>
-          ${OP_TYPES.map(t=>`<td data-total="${t.id}">${surgeryTypeTotals(t.id).operations}</td>`).join('')}
-        </tr></tfoot>
+          ${OP_TYPES.map(function(t){ return `<td data-total="${t.id}">${surgeryTypeTotals(t.id).operations}</td>`; }).join('')}
+        </tfoot>
       </table>
       </div>
     </div>
 
     <div class="card section">
-      <h2>🔬 حالات SSI ومعدلاتها — حسب نوع العملية</h2>
+      <h2>🔬 حالات SSI والمعدلات حسب نوع العملية</h2>
       <div style="overflow:auto;">
       <table>
-        <thead><tr><th>نوع العملية</th><th>إجمالي العمليات</th><th>عدد حالات SSI</th><th>المعدل لكل 100 عملية</th></tr></thead>
+        <thead><tr><th>نوع العملية</th><th>عمليات مُجراة</th><th>عمليات تمت متابعتها</th><th>حالات SSI</th><th>المعدل /100 متابَعة</th><th>لو قسمنا على المُجراة</th></tr></thead>
         <tbody>${typeRows}</tbody>
       </table>
       </div>
-      <div class="note">عدد العمليات بيتحسب تلقائياً من السجل اليومي فوق. عدد حالات SSI بيتحدد بمراجعة إكلينيكية لكل حالة، فهو إدخال يدوي لكل نوع عملية.</div>
+      <div class="note">عدد العمليات المُجراة بيتحسب من السجل اليومي. عدد حالات SSI بيتحسب من سرد الحالات تحت. خانة «تمت متابعتها» اختيارية، وبتستخدمها لو التقرير بيقسم على العمليات اللي تمت متابعتها زي مثال الدليل.</div>
+      <div class="note">تصنيف حالات SSI: سطحي ${cls.superficial} · عميق ${cls.deep} · عضو/فراغ ${cls.organ}${cls.unspecified?(' · غير مصنّف '+cls.unspecified):''}</div>
     </div>
 
     <div class="card section">
-      <h2>📇 سجل حالات SSI بالاسم (السرد الخطي)</h2>
-      <div class="note">⚠️ ملاحظة مهمة: عدوى موقع الجراحة (SSI) تشخيص إكلينيكي يحتاج أعراض بالإضافة إلى نتيجة المزرعة أو الأشعة — وليس مجرد نتيجة مزرعة إيجابية بمفردها. فعّل رابط "الترصد المعملي" أدناه فقط عند وجود دليل معملي فعلي مصاحب للأعراض.</div>
-      <div style="overflow:auto; border:1px solid var(--border); border-radius:8px; margin-bottom:16px;">
+      <h2>📇 سرد حالات SSI بالاسم</h2>
+      <div style="overflow:auto; border:1px solid var(--border); border-radius:14px; margin-bottom:16px;">
       <table class="wide">
         <thead><tr>
-          <th>اسم المريض</th><th>رقم الملف</th><th>تاريخ العملية</th><th>نوع العملية</th>
-          <th>اسم الجراح</th><th>الميكروب</th><th>نمط المقاومة</th><th>تصنيف SSI</th><th>ملاحظات</th><th>أُضيفت بواسطة</th><th></th>
+          <th>اسم المريض</th><th>رقم الملف</th><th>السن</th><th>تاريخ الدخول</th><th>تاريخ العملية</th><th>تاريخ ظهور العدوى</th>
+          <th>نوع العملية</th><th>الجراح</th><th>تصنيف SSI</th><th>الميكروب</th><th>المقاومة</th><th>ملاحظات</th><th></th>
         </tr></thead>
-        <tbody>${state.ssiCases.length ? state.ssiCases.map(c=>`
-          <tr>
-            <td>${c.patientName||'—'}</td><td>${c.fileNumber||'—'}</td><td>${c.surgeryDate||'—'}</td>
-            <td>${c.opType||'—'}</td><td>${c.surgeon||'—'}</td><td>${c.organism||'—'}</td>
-            <td>${c.resistance||'—'}</td><td>${c.classification||'—'}</td>
-            <td style="max-width:160px; white-space:normal;">${c.notes||'—'}</td>
-            <td style="font-size:10.5px; color:var(--muted);">${c.createdBy||'—'}${c.createdAt? '<br>'+new Date(c.createdAt).toLocaleDateString('ar-EG') : ''}</td>
-            <td><button class="btn danger small" data-delssi="${c.id}">حذف</button></td>
-          </tr>`).join('') : `<tr><td colspan="11" style="color:var(--muted);">لا توجد حالات SSI مسجّلة بعد</td></tr>`}</tbody>
+        <tbody>${listRows || '<tr><td colspan="13" style="color:var(--muted);">لا توجد حالات SSI مسجّلة بعد</td></tr>'}</tbody>
       </table>
       </div>
-      <h2 style="font-size:14px;">➕ إضافة حالة SSI جديدة</h2>
+
+      <h2 style="font-size:14px;">➕ إضافة حالة SSI</h2>
       <div class="row3">
         <div class="field"><label>اسم المريض</label><input type="text" id="sPatient"></div>
         <div class="field"><label>رقم الملف</label><input type="text" id="sFile"></div>
+        <div class="field"><label>السن</label><input type="number" min="0" id="sAge"></div>
+        <div class="field"><label>تاريخ الدخول</label><input type="date" id="sAdmit"></div>
         <div class="field"><label>تاريخ العملية</label><input type="date" id="sDate"></div>
-        <div class="field"><label>نوع العملية</label><select id="sOpType"><option value="">—</option>${OP_TYPES.map(t=>`<option value="${t.label}">${t.label}</option>`).join('')}</select></div>
-        <div class="field"><label>اسم الجراح</label><input type="text" id="sSurgeon"></div>
-        <div class="field"><label>الميكروب</label><select id="sOrganism"><option value="">—</option>${ORGANISMS.map(v=>`<option value="${v}">${v}</option>`).join('')}</select></div>
-        <div class="field"><label>نمط المقاومة</label><select id="sResist"><option value="">—</option>${RESISTANCE.map(v=>`<option value="${v}">${v}</option>`).join('')}</select></div>
-        <div class="field"><label>تصنيف SSI</label><select id="sClass"><option value="">—</option>${SSI_CLASS.map(v=>`<option value="${v}">${v}</option>`).join('')}</select></div>
+        <div class="field"><label>تاريخ ظهور العدوى</label><input type="date" id="sOnset"></div>
+        <div class="field"><label>تاريخ سحب المزرعة</label><input type="date" id="sCulture"></div>
+        <div class="field"><label>نوع العملية</label><select id="sOpType">${selectOptions(OP_TYPES.map(function(t){ return t.label; }), '')}</select></div>
+        <div class="field"><label>تصنيف SSI</label><select id="sClass">${selectOptions(SSI_CLASS, '')}</select></div>
+        <div class="field"><label>الطبيب الجراح</label><input type="text" id="sSurgeon"></div>
+        <div class="field"><label>الجراح المساعد</label><input type="text" id="sAssistant"></div>
+        <div class="field"><label>رقم غرفة العمليات</label><input type="text" id="sRoom"></div>
+        <div class="field"><label>الميكروب</label><select id="sOrganism">${selectOptions(ORGANISMS, '')}</select></div>
+        <div class="field"><label>نمط المقاومة</label><select id="sResist">${selectOptions(RESISTANCE, '')}</select></div>
+        <div class="field"><label>المضاد الوقائي</label><input type="text" id="sProph"></div>
+        <div class="field"><label>المضاد بعد العملية</label><input type="text" id="sPost"></div>
+        <div class="field"><label>تاريخ الخروج</label><input type="date" id="sDischarge"></div>
+        <div class="field"><label>الحالة عند الخروج</label><select id="sOutcome">${selectOptions(OUTCOMES, '')}</select></div>
       </div>
-      <div class="field"><label>ملاحظات</label><textarea id="sNotes" rows="2" style="width:100%; padding:6px 7px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;"></textarea></div>
+      <div class="row2">
+        <div class="field"><label>الأعراض</label><textarea id="sSymptoms" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;"></textarea></div>
+        <div class="field"><label>عوامل الخطورة (سكري، ضغط، مناعة ...)</label><textarea id="sRisk" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;"></textarea></div>
+      </div>
+      <div class="field"><label>ملاحظات</label><textarea id="sNotes" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;"></textarea></div>
       <label style="display:flex; align-items:center; gap:6px; font-size:13px; margin-bottom:12px; cursor:pointer;">
         <input type="checkbox" id="sLinkLab">
-        سجّل نفس الميكروب/المقاومة كنتيجة مزرعة في الترصد المعملي أيضاً (بدون إعادة إدخال)
+        سجّل نفس الميكروب/المقاومة كنتيجة مزرعة في الترصد المعملي أيضاً
       </label>
       <button class="btn" id="btnAddSsi">➕ إضافة الحالة</button>
     </div>`;
 
-  document.getElementById('view').querySelectorAll('button[data-delssi]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
+  document.getElementById('view').querySelectorAll('button[data-delssi]').forEach(function(btn){
+    btn.addEventListener('click', function(){
       if(!confirm('هل تريد حذف هذه الحالة؟')) return;
-      const c = state.ssiCases.find(x=>x.id===btn.dataset.delssi);
-      if(c?.linkedLabCaseId){ state.labCases = state.labCases.filter(l=>l.id!==c.linkedLabCaseId); }
-      state.ssiCases = state.ssiCases.filter(c=>c.id!==btn.dataset.delssi);
+      const c = state.ssiCases.find(function(x){ return x.id===btn.dataset.delssi; });
+      if(c && c.linkedLabCaseId){ state.labCases = state.labCases.filter(function(l){ return l.id!==c.linkedLabCaseId; }); }
+      state.ssiCases = state.ssiCases.filter(function(x){ return x.id!==btn.dataset.delssi; });
       queueSave(); viewSurgery();
     });
   });
-  document.getElementById('btnAddSsi').addEventListener('click', ()=>{
+  document.getElementById('btnAddSsi').addEventListener('click', function(){
     const c = emptySsiCase();
+    c.hospital = state.facility.name || '';
     c.patientName = document.getElementById('sPatient').value;
     c.fileNumber = document.getElementById('sFile').value;
+    c.age = document.getElementById('sAge').value;
+    c.admissionDate = document.getElementById('sAdmit').value;
     c.surgeryDate = document.getElementById('sDate').value;
+    c.onsetDate = document.getElementById('sOnset').value;
+    c.cultureDate = document.getElementById('sCulture').value;
     c.opType = document.getElementById('sOpType').value;
+    c.classification = document.getElementById('sClass').value;
     c.surgeon = document.getElementById('sSurgeon').value;
+    c.surgeonAssistant = document.getElementById('sAssistant').value;
+    c.orRoom = document.getElementById('sRoom').value;
     c.organism = document.getElementById('sOrganism').value;
     c.resistance = document.getElementById('sResist').value;
-    c.classification = document.getElementById('sClass').value;
+    c.prophylaxis = document.getElementById('sProph').value;
+    c.postopAbx = document.getElementById('sPost').value;
+    c.dischargeDate = document.getElementById('sDischarge').value;
+    c.outcome = document.getElementById('sOutcome').value;
+    c.symptoms = document.getElementById('sSymptoms').value;
+    c.riskFactors = document.getElementById('sRisk').value;
     c.notes = document.getElementById('sNotes').value;
     if(!c.patientName){ showToast('من فضلك أدخل اسم المريض على الأقل'); return; }
-    c.createdBy = currentUser?.email || 'غير معروف';
+    if(!c.opType){ showToast('من فضلك اختار نوع العملية'); return; }
+    c.createdBy = currentUser && currentUser.email ? currentUser.email : 'غير معروف';
     c.createdAt = new Date().toISOString();
 
     if(document.getElementById('sLinkLab').checked){
       const lc = emptyLabCase();
-      lc.patientName = c.patientName;
-      lc.medicalRecord = c.fileNumber;
-      lc.dept = 'العمليات الجراحية';
-      lc.cultureDate = c.surgeryDate;
-      lc.genus = c.organism;
-      lc.resistance = c.resistance;
-      lc.linkedSsiCaseId = c.id;
-      lc.createdBy = c.createdBy;
-      lc.createdAt = c.createdAt;
+      lc.hospital = c.hospital; lc.patientName = c.patientName; lc.medicalRecord = c.fileNumber;
+      lc.patientAge = c.age; lc.admissionDate = c.admissionDate; lc.dischargeDate = c.dischargeDate;
+      lc.dept = 'العمليات الجراحية'; lc.cultureDate = c.cultureDate || c.surgeryDate;
+      lc.genus = c.organism; lc.resistance = c.resistance; lc.mechanisms = c.mechanisms || [];
+      lc.linkedSsiCaseId = c.id; lc.createdBy = c.createdBy; lc.createdAt = c.createdAt;
       c.linkedLabCaseId = lc.id;
       state.labCases.push(lc);
     }
-
     state.ssiCases.push(c);
     queueSave(); showToast('تمت إضافة الحالة'); viewSurgery();
   });
 
-  document.getElementById('view').querySelectorAll('input[data-day]').forEach(inp=>{
-    inp.addEventListener('input', ()=>{
+  document.getElementById('view').querySelectorAll('input[data-day]').forEach(function(inp){
+    inp.addEventListener('input', function(){
       const i = +inp.dataset.day, tid = inp.dataset.type;
       state.surgeryCensus[tid].days[i] = inp.value===''? null : inp.value;
       queueSave();
-      const total = surgeryTypeTotals(tid).operations;
-      document.querySelector(`[data-total="${tid}"]`).textContent = total;
+      document.querySelector('[data-total="'+tid+'"]').textContent = surgeryTypeTotals(tid).operations;
     });
   });
-  document.getElementById('view').querySelectorAll('input[data-ssi]').forEach(inp=>{
-    inp.addEventListener('input', ()=>{
-      state.surgeryCensus[inp.dataset.ssi].ssiCases = inp.value===''? null : inp.value;
+  document.getElementById('view').querySelectorAll('input[data-fu]').forEach(function(inp){
+    inp.addEventListener('change', function(){
+      state.surgeryCensus[inp.dataset.fu].followedUp = inp.value===''? null : inp.value;
       queueSave(); viewSurgery();
     });
   });
@@ -1220,44 +1448,43 @@ function viewSurgery(){
 /* ============================================================
    VIEW: CASE LOG (line-listing — patient-level infection cases)
    ============================================================ */
-let currentCaseDept = 'icu';
-let editingCaseId = null;
 
 function selectOptions(list, current){
   return `<option value="">—</option>` + list.map(v=>`<option value="${v}" ${v===current?'selected':''}>${v}</option>`).join('');
 }
 
-function viewCaseLog(){
-  const deptCases = state.infectionCases.filter(c=>c.dept===currentCaseDept);
-  const deptLabel = caseDeptLabel(currentCaseDept);
-  const editingCase = editingCaseId ? state.infectionCases.find(c=>c.id===editingCaseId) : null;
-  const ncOrgCustom = !!(editingCase && editingCase.organism && !ORGANISMS.includes(editingCase.organism));
-  const ncOrgShowOther = ncOrgCustom || editingCase?.organism==='أخرى';
+let currentCaseDept = null;
+let editingCaseId = null;
 
-  const rows = deptCases.map(c=>{
+function viewCaseLog(){
+  const deps = state.departments || [];
+  if(!deps.length){ document.getElementById('view').innerHTML = '<div class="card section"><h2>مفيش أقسام</h2><div class="note">أضف الأقسام من «بيانات المنشأة والتعريفات».</div></div>'; return; }
+  if(!currentCaseDept || !deptById(currentCaseDept)) currentCaseDept = deps[0].id;
+  const d = deptById(currentCaseDept);
+  const isNicu = d.kind === 'weight';
+  const deptCases = (state.infectionCases||[]).filter(function(c){ return c.dept===currentCaseDept; });
+  const editingCase = editingCaseId ? state.infectionCases.find(function(c){ return c.id===editingCaseId; }) : null;
+  const e = editingCase || {};
+  const ncOrgCustom = !!(e.organism && ORGANISMS.indexOf(e.organism) === -1);
+
+  const tabs = deps.map(function(x){
+    return `<button class="btn ${x.id===currentCaseDept?'':'ghost'} small" data-dept="${x.id}" style="margin-left:6px; margin-bottom:6px;">${x.name||'بدون اسم'}</button>`;
+  }).join('');
+
+  const rows = deptCases.map(function(c){
     const day = calendarDay(c.admissionDate, c.onsetDate);
-    const cls = classifyHAI(day, 3);
-    return `
-    <tr>
+    const cl = classifyHAI(day, 3);
+    return `<tr>
       <td>${c.patientName||'—'}</td>
       <td>${c.medicalRecord||'—'}</td>
-      <td>${c.patientAge||'—'}</td>
       <td>${c.admissionDate||'—'}</td>
-      <td>${c.dischargeDate||'—'}</td>
-      <td style="max-width:140px; white-space:normal;">${c.diagnosis||'—'}</td>
-      <td style="max-width:160px; white-space:normal;">${c.symptoms||'—'}</td>
-      <td>${c.device||'—'}</td>
-      <td>${c.deviceInsertDate||'—'}</td>
-      <td>${c.infectionType||'—'}</td>
       <td>${c.onsetDate||'—'}</td>
-      <td>${day ?? '—'}</td>
-      <td style="${cls.qualifies===true?'color:var(--good); font-weight:700;':cls.qualifies===false?'color:var(--alert); font-weight:700;':''}">${cls.text}</td>
+      <td>${day===null?'—':day}</td>
+      <td style="${cl.qualifies===true?'color:var(--good);font-weight:700;':cl.qualifies===false?'color:var(--alert);font-weight:700;':''}">${cl.text}</td>
+      <td>${c.infectionType||'—'}</td>
       <td>${c.organism||'—'}</td>
       <td>${c.resistance||'—'}</td>
-      <td>${c.sampleType||'—'}</td>
       <td>${c.outcome||'—'}</td>
-      <td style="max-width:160px; white-space:normal;">${c.notes||'—'}</td>
-      <td style="font-size:10.5px; color:var(--muted);">${c.createdBy||'—'}${c.createdAt? '<br>'+new Date(c.createdAt).toLocaleDateString('ar-EG') : ''}</td>
       <td>
         <button class="btn ghost small" data-edit="${c.id}">تعديل</button>
         <button class="btn danger small" data-del="${c.id}">حذف</button>
@@ -1267,131 +1494,160 @@ function viewCaseLog(){
 
   document.getElementById('view').innerHTML = `
     <div class="card section">
-      <h2>🧫 سجل حالات العدوى بالاسم (السرد الخطي)</h2>
-      <div class="note">تصنيف "عدوى مستشفيات" هنا يُحسب تلقائياً وفق قاعدة الترصد العادي: يوم الدخول = يوم 1، والعدوى تُحتسب مكتسبة من المستشفى من اليوم الثالث فأكثر. الحالات المؤهلة تُحسب تلقائياً ضمن أعداد الحالات في شيتات BSI/UTI/HAP — لا داعي لإدخالها هناك مرة أخرى.</div>
-      <div class="note">💡 عدوى المستشفيات تشخيص إكلينيكي يحتاج أعراض بالإضافة إلى المزرعة أو الأشعة — ولذلك كل حالة هنا (بحكم التشخيص) لها دليل معملي غالباً. إذا كان التشخيص مبنياً على نتيجة مزرعة، فعّل خيار الربط أدناه لتسجيلها في الترصد المعملي تلقائياً دون إعادة إدخال.</div>
-      <div style="margin-bottom:12px;">
-        ${CASE_DEPTS.map(d=>`<button class="btn ${currentCaseDept===d.id?'':'ghost'} small" data-casedept="${d.id}" style="margin-left:8px;">${d.label}</button>`).join('')}
-      </div>
-
-      <div style="overflow:auto; border:1px solid var(--border); border-radius:8px; margin-bottom:16px;">
+      <h2>القسم</h2>
+      <div style="margin-bottom:6px;">${tabs}</div>
+      <div class="note">سرد حالات العدوى بالاسم. الأعداد في شاشات BSI/UTI/HAP بتتحسب من هنا: يوم الدخول = يوم 1، والعدوى تُحتسب مكتسبة من المستشفى من اليوم الثالث فأكثر.</div>
+    </div>
+    <div class="card section">
+      <h2>📇 ${d.name||'القسم'} — الحالات المسجّلة <span class="tag">${deptCases.length}</span></h2>
+      <div style="overflow:auto; border:1px solid var(--border); border-radius:14px; margin-bottom:16px;">
       <table class="wide">
-        <thead><tr>
-          <th>اسم المريض</th><th>الرقم الطبي</th><th>السن</th><th>تاريخ الدخول</th><th>تاريخ الخروج</th><th>التشخيص</th><th>الأعراض</th><th>الجهاز</th><th>تاريخ تركيب الجهاز</th>
-          <th>نوع العدوى</th><th>تاريخ ظهور العدوى</th><th>اليوم التقويمي</th><th>التصنيف</th>
-          <th>الميكروب</th><th>نمط المقاومة</th><th>نوع العينة</th><th>الحالة عند الخروج</th><th>ملاحظات</th><th>أُضيفت بواسطة</th><th></th>
-        </tr></thead>
-        <tbody>${rows.length? rows : `<tr><td colspan="20" style="color:var(--muted);">لا توجد حالات مسجّلة بعد في ${deptLabel}</td></tr>`}</tbody>
+        <thead><tr><th>اسم المريض</th><th>الرقم الطبي</th><th>تاريخ الدخول</th><th>تاريخ ظهور العدوى</th><th>اليوم التقويمي</th><th>التصنيف</th><th>نوع العدوى</th><th>الميكروب</th><th>المقاومة</th><th>الحالة عند الخروج</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="11" style="color:var(--muted);">لا توجد حالات مسجّلة بعد في '+(d.name||'القسم')+'</td></tr>'}</tbody>
       </table>
       </div>
 
-      <h2 style="font-size:14px;">${editingCase? '✏️ تعديل الحالة' : '➕ إضافة حالة جديدة'} — ${deptLabel}</h2>
+      <h2 style="font-size:14px;">${editingCase? '✏️ تعديل الحالة' : '➕ إضافة حالة جديدة'}</h2>
       <div class="row3">
-        <div class="field"><label>اسم المريض</label><input type="text" id="ncPatient" value="${editingCase?.patientName||''}"></div>
-        <div class="field"><label>الرقم الطبي</label><input type="text" id="ncRecord" value="${editingCase?.medicalRecord||''}"></div>
-        <div class="field"><label>سن المريض</label><input type="number" min="0" id="ncAge" value="${editingCase?.patientAge||''}"></div>
-        <div class="field"><label>تاريخ الدخول</label><input type="date" id="ncAdmit" value="${editingCase?.admissionDate||''}"></div>
-        <div class="field"><label>تاريخ الخروج</label><input type="date" id="ncDischarge" value="${editingCase?.dischargeDate||''}"></div>
-        <div class="field"><label>التشخيص</label><input type="text" id="ncDiagnosis" value="${editingCase?.diagnosis||''}"></div>
-        <div class="field"><label>الجهاز المخترق</label><select id="ncDevice">${selectOptions(DEVICE_TYPES, editingCase?.device)}</select></div>
-        <div class="field"><label>تاريخ تركيب الجهاز الاختراقي</label><input type="date" id="ncDeviceDate" value="${editingCase?.deviceInsertDate||''}"></div>
-        <div class="field"><label>نوع العدوى</label><select id="ncType">${selectOptions(INFECTION_TYPES, editingCase?.infectionType)}</select></div>
-        <div class="field"><label>تاريخ ظهور العدوى</label><input type="date" id="ncOnset" value="${editingCase?.onsetDate||''}"></div>
+        <div class="field"><label>اسم المريض</label><input type="text" id="ncPatient" value="${e.patientName||''}"></div>
+        <div class="field"><label>الرقم الطبي</label><input type="text" id="ncRecord" value="${e.medicalRecord||''}"></div>
+        <div class="field"><label>السن</label><input type="number" min="0" id="ncAge" value="${e.patientAge||''}"></div>
+        <div class="field"><label>الجنس</label><select id="ncGender">${selectOptions(['ذكر','انثى'], e.gender)}</select></div>
+        <div class="field"><label>تاريخ الدخول</label><input type="date" id="ncAdmit" value="${e.admissionDate||''}"></div>
+        <div class="field"><label>تاريخ الخروج</label><input type="date" id="ncDischarge" value="${e.dischargeDate||''}"></div>
+        <div class="field"><label>التشخيص عند الدخول</label><input type="text" id="ncDiagnosis" value="${e.diagnosis||''}"></div>
+        ${isNicu ? `<div class="field"><label>تاريخ الولادة</label><input type="date" id="ncBirth" value="${e.birthDate||''}"></div>
+        <div class="field"><label>مكان الولادة</label><input type="text" id="ncBirthPlace" value="${e.birthPlace||''}"></div>
+        <div class="field"><label>الوزن عند الولادة (جم)</label><input type="number" min="0" id="ncBirthWeight" value="${e.birthWeight||''}"></div>` : ''}
+        <div class="field"><label>الأجهزة الاختراقية</label><div class="chip-row" id="ncDevices">${deviceChips(e.devicesList||[])}</div></div>
+        <div class="field"><label>تاريخ تركيب الجهاز</label><input type="date" id="ncDeviceDate" value="${e.deviceInsertDate||''}"></div>
+        <div class="field"><label>نوع العدوى</label><select id="ncType">${selectOptions(INFECTION_TYPES, e.infectionType)}</select></div>
+        <div class="field"><label>تاريخ ظهور العدوى</label><input type="date" id="ncOnset" value="${e.onsetDate||''}"></div>
+        ${isNicu ? `<div class="field"><label>تصنيف العدوى</label><select id="ncHaiClass">${selectOptions(HAI_CLASS, e.haiClass)}</select></div>` : ''}
+        <div class="field"><label>تاريخ سحب المزرعة</label><input type="date" id="ncCulture" value="${e.cultureDate||''}"></div>
+        <div class="field"><label>تاريخ ظهور نتيجة المزرعة</label><input type="date" id="ncCultureRes" value="${e.cultureResultDate||''}"></div>
         <div class="field"><label>الميكروب</label>
-          <select id="ncOrganism">${selectOptions(ORGANISMS, ncOrgCustom ? 'أخرى' : editingCase?.organism)}</select>
-          <input type="text" id="ncOrganismOther" placeholder="اكتب اسم الميكروب" value="${ncOrgCustom ? editingCase.organism : ''}" style="margin-top:6px; ${ncOrgShowOther ? '' : 'display:none;'}">
+          <select id="ncOrganism">${selectOptions(ORGANISMS, ncOrgCustom ? 'أخرى' : e.organism)}</select>
+          <input type="text" id="ncOrganismOther" placeholder="اكتب اسم الميكروب" value="${ncOrgCustom ? e.organism : ''}" style="margin-top:6px; ${ncOrgCustom||e.organism==='أخرى'?'':'display:none;'}">
         </div>
-        <div class="field"><label>نمط المقاومة</label><select id="ncResist">${selectOptions(RESISTANCE, editingCase?.resistance)}</select></div>
-        <div class="field"><label>نوع العينة</label><select id="ncSample">${selectOptions(SAMPLE_TYPES, editingCase?.sampleType)}</select></div>
-        <div class="field"><label>الحالة عند الخروج</label><select id="ncOutcome">${selectOptions(OUTCOMES, editingCase?.outcome)}</select></div>
+        <div class="field"><label>نمط المقاومة</label><select id="ncResist">${selectOptions(RESISTANCE, e.resistance)}</select></div>
+        <div class="field"><label>آلية المقاومة</label><div class="chip-row" id="ncMech">${mechanismChips(e.mechanisms||[])}</div></div>
+        <div class="field"><label>نوع العينة</label><select id="ncSample">${selectOptions(SAMPLE_TYPES, e.sampleType)}</select></div>
+        <div class="field"><label>تاريخ تطبيق احتياطات العزل</label><input type="date" id="ncIsolation" value="${e.isolationDate||''}"></div>
+        <div class="field"><label>تاريخ الأشعة</label><input type="date" id="ncXrayDate" value="${e.xrayDate||''}"></div>
+        ${isNicu ? `<div class="field"><label>المضاد الحيوي</label><input type="text" id="ncAntibiotic" value="${e.antibiotic||''}"></div>` : ''}
+        <div class="field"><label>الحالة عند الخروج</label><select id="ncOutcome">${selectOptions(OUTCOMES, e.outcome)}</select></div>
       </div>
-      <div class="field"><label>الأعراض</label><textarea id="ncSymptoms" rows="2" style="width:100%; padding:6px 7px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${editingCase?.symptoms||''}</textarea></div>
-      <div class="field"><label>ملاحظات</label><textarea id="ncNotes" rows="2" style="width:100%; padding:6px 7px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${editingCase?.notes||''}</textarea></div>
+      <div class="row2">
+        <div class="field"><label>الأعراض</label><textarea id="ncSymptoms" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${e.symptoms||''}</textarea></div>
+        <div class="field"><label>نتائج التحاليل</label><textarea id="ncLabs" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${e.labResults||''}</textarea></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>نتيجة الأشعة</label><textarea id="ncXray" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${e.xrayResult||''}</textarea></div>
+        <div class="field"><label>ملاحظات</label><textarea id="ncNotes" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${e.notes||''}</textarea></div>
+      </div>
       <label style="display:flex; align-items:center; gap:6px; font-size:13px; margin-bottom:12px; cursor:pointer;">
-        <input type="checkbox" id="ncLinkLab" ${editingCase?.linkedLabCaseId? 'checked':''}>
-        سجّل نفس الميكروب/المقاومة كنتيجة مزرعة في الترصد المعملي أيضاً (بدون إعادة إدخال)
+        <input type="checkbox" id="ncLinkLab" ${e.linkedLabCaseId?'checked':''}>
+        سجّل نفس الميكروب/المقاومة كنتيجة مزرعة في الترصد المعملي أيضاً
       </label>
       <button class="btn" id="btnAddCase">${editingCase? '💾 حفظ التعديل' : '➕ إضافة الحالة'}</button>
-      ${editingCase? `<button class="btn ghost" id="btnCancelEdit">إلغاء</button>` : ''}
+      ${editingCase? '<button class="btn ghost" id="btnCancelEdit">إلغاء</button>' : ''}
     </div>`;
 
-  document.getElementById('view').querySelectorAll('button[data-casedept]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{ currentCaseDept=btn.dataset.casedept; editingCaseId=null; viewCaseLog(); });
+  document.getElementById('view').querySelectorAll('button[data-dept]').forEach(function(b){
+    b.addEventListener('click', function(){ currentCaseDept = b.dataset.dept; editingCaseId = null; viewCaseLog(); });
   });
-
-  document.getElementById('view').querySelectorAll('button[data-edit]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{ editingCaseId = btn.dataset.edit; viewCaseLog(); });
+  document.getElementById('view').querySelectorAll('button[data-edit]').forEach(function(b){
+    b.addEventListener('click', function(){ editingCaseId = b.dataset.edit; viewCaseLog(); });
   });
-  document.getElementById('view').querySelectorAll('button[data-del]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
+  document.getElementById('view').querySelectorAll('button[data-del]').forEach(function(b){
+    b.addEventListener('click', function(){
       if(!confirm('هل تريد حذف هذه الحالة؟')) return;
-      const c = state.infectionCases.find(x=>x.id===btn.dataset.del);
-      if(c?.linkedLabCaseId){ state.labCases = state.labCases.filter(l=>l.id!==c.linkedLabCaseId); }
-      state.infectionCases = state.infectionCases.filter(c=>c.id!==btn.dataset.del);
-      if(editingCaseId===btn.dataset.del) editingCaseId=null;
+      var c = state.infectionCases.find(function(x){ return x.id===b.dataset.del; });
+      if(c && c.linkedLabCaseId){ state.labCases = state.labCases.filter(function(l){ return l.id!==c.linkedLabCaseId; }); }
+      state.infectionCases = state.infectionCases.filter(function(x){ return x.id!==b.dataset.del; });
+      if(editingCaseId===b.dataset.del) editingCaseId=null;
       queueSave(); viewCaseLog();
     });
   });
-  const cancelBtn = document.getElementById('btnCancelEdit');
-  if(cancelBtn) cancelBtn.addEventListener('click', ()=>{ editingCaseId=null; viewCaseLog(); });
-  document.getElementById('ncOrganism').addEventListener('change', e=>{
-    document.getElementById('ncOrganismOther').style.display = e.target.value==='أخرى' ? '' : 'none';
+  document.getElementById('view').querySelectorAll('[data-mech],[data-dev]').forEach(function(b){
+    b.addEventListener('click', function(){ b.classList.toggle('on'); });
+  });
+  var cancelBtn = document.getElementById('btnCancelEdit');
+  if(cancelBtn) cancelBtn.addEventListener('click', function(){ editingCaseId=null; viewCaseLog(); });
+  var orgSel = document.getElementById('ncOrganism');
+  orgSel.addEventListener('change', function(){
+    document.getElementById('ncOrganismOther').style.display = (orgSel.value==='أخرى') ? '' : 'none';
   });
 
-  document.getElementById('btnAddCase').addEventListener('click', ()=>{
-    const target = editingCase || emptyInfectionCase(currentCaseDept);
-    target.patientName = document.getElementById('ncPatient').value;
-    target.medicalRecord = document.getElementById('ncRecord').value;
-    target.patientAge = document.getElementById('ncAge').value;
-    target.admissionDate = document.getElementById('ncAdmit').value;
-    target.dischargeDate = document.getElementById('ncDischarge').value;
-    target.diagnosis = document.getElementById('ncDiagnosis').value;
-    target.symptoms = document.getElementById('ncSymptoms').value;
-    target.deviceInsertDate = document.getElementById('ncDeviceDate').value;
-    target.device = document.getElementById('ncDevice').value;
-    target.infectionType = document.getElementById('ncType').value;
-    target.onsetDate = document.getElementById('ncOnset').value;
-    const orgSel = document.getElementById('ncOrganism').value;
-    const orgOther = document.getElementById('ncOrganismOther').value.trim();
-    target.organism = (orgSel==='أخرى' && orgOther) ? orgOther : orgSel;
-    target.resistance = document.getElementById('ncResist').value;
-    target.sampleType = document.getElementById('ncSample').value;
-    target.outcome = document.getElementById('ncOutcome').value;
-    target.notes = document.getElementById('ncNotes').value;
+  document.getElementById('btnAddCase').addEventListener('click', function(){
+    var target = editingCase || emptyInfectionCase(currentCaseDept);
+    var g = function(id){ var el=document.getElementById(id); return el? el.value : ''; };
+    target.hospital = state.facility.name || '';
+    target.patientName = g('ncPatient');
+    target.medicalRecord = g('ncRecord');
+    target.patientAge = g('ncAge');
+    target.gender = g('ncGender');
+    target.admissionDate = g('ncAdmit');
+    target.dischargeDate = g('ncDischarge');
+    target.diagnosis = g('ncDiagnosis');
+    target.symptoms = g('ncSymptoms');
+    target.labResults = g('ncLabs');
+    target.xrayResult = g('ncXray');
+    target.xrayDate = g('ncXrayDate');
+    target.devicesList = readChips('dev');
+    target.device = target.devicesList.map(function(k){ var dd=DEVICE_KEYS.find(function(x){return x.id===k;}); return dd?dd.label:k; }).join(' / ');
+    target.deviceInsertDate = g('ncDeviceDate');
+    target.infectionType = g('ncType');
+    target.onsetDate = g('ncOnset');
+    target.cultureDate = g('ncCulture');
+    target.cultureResultDate = g('ncCultureRes');
+    target.isolationDate = g('ncIsolation');
+    var os = g('ncOrganism'), oo = (g('ncOrganismOther')||'').trim();
+    target.organism = (os==='أخرى' && oo) ? oo : os;
+    target.resistance = g('ncResist');
+    target.mechanisms = readChips('mech');
+    target.sampleType = g('ncSample');
+    target.outcome = g('ncOutcome');
+    target.notes = g('ncNotes');
+    if(isNicu){
+      target.birthDate = g('ncBirth');
+      target.birthPlace = g('ncBirthPlace');
+      target.birthWeight = g('ncBirthWeight');
+      target.haiClass = g('ncHaiClass');
+      target.antibiotic = g('ncAntibiotic');
+    }
     if(!target.patientName){ showToast('من فضلك أدخل اسم المريض على الأقل'); return; }
+    if(!target.onsetDate){ showToast('من فضلك أدخل تاريخ ظهور العدوى'); return; }
 
-    const wantLink = document.getElementById('ncLinkLab').checked;
+    var wantLink = document.getElementById('ncLinkLab').checked;
     if(wantLink){
-      let labCase = target.linkedLabCaseId ? state.labCases.find(l=>l.id===target.linkedLabCaseId) : null;
-      if(!labCase){ labCase = emptyLabCase(); target.linkedLabCaseId = labCase.id; labCase.linkedInfectionCaseId = target.id; state.labCases.push(labCase); }
-      labCase.patientName = target.patientName;
-      labCase.medicalRecord = target.medicalRecord;
-      labCase.patientAge = target.patientAge;
-      labCase.dept = caseDeptLabel(currentCaseDept);
-      labCase.admissionDate = target.admissionDate;
-      labCase.dischargeDate = target.dischargeDate;
-      labCase.diagnosis = target.diagnosis;
-      labCase.symptoms = target.symptoms;
-      labCase.deviceInsertDate = target.deviceInsertDate;
-      labCase.cultureDate = target.onsetDate;
-      labCase.resistance = target.resistance;
-      labCase.sampleType = target.sampleType;
-      labCase.genus = target.organism;
-      labCase.createdBy = currentUser?.email || 'غير معروف';
+      var labCase = target.linkedLabCaseId ? state.labCases.find(function(l){ return l.id===target.linkedLabCaseId; }) : null;
+      if(!labCase){
+        labCase = emptyLabCase(); target.linkedLabCaseId = labCase.id; labCase.linkedInfectionCaseId = target.id; state.labCases.push(labCase);
+      }
+      labCase.hospital = target.hospital; labCase.patientName = target.patientName; labCase.medicalRecord = target.medicalRecord;
+      labCase.patientAge = target.patientAge; labCase.gender = target.gender; labCase.dept = d.name;
+      labCase.admissionDate = target.admissionDate; labCase.dischargeDate = target.dischargeDate;
+      labCase.diagnosis = target.diagnosis; labCase.symptoms = target.symptoms; labCase.deviceInsertDate = target.deviceInsertDate;
+      labCase.cultureDate = target.cultureDate || target.onsetDate;
+      labCase.resistance = target.resistance; labCase.mechanisms = target.mechanisms.slice();
+      labCase.sampleType = target.sampleType; labCase.genus = target.organism;
+      labCase.outcome = target.outcome;
+      labCase.createdBy = target.createdBy || (currentUser && currentUser.email ? currentUser.email : 'غير معروف');
       labCase.createdAt = labCase.createdAt || new Date().toISOString();
     } else if(target.linkedLabCaseId){
-      state.labCases = state.labCases.filter(l=>l.id!==target.linkedLabCaseId);
+      state.labCases = state.labCases.filter(function(l){ return l.id!==target.linkedLabCaseId; });
       target.linkedLabCaseId = null;
     }
 
     if(!editingCase){
-      target.createdBy = currentUser?.email || 'غير معروف';
+      target.createdBy = currentUser && currentUser.email ? currentUser.email : 'غير معروف';
       target.createdAt = new Date().toISOString();
       state.infectionCases.push(target);
     }
     queueSave(); showToast(editingCase? 'تم حفظ التعديل' : 'تمت إضافة الحالة');
-    editingCaseId = null;
-    viewCaseLog();
+    editingCaseId = null; viewCaseLog();
   });
 }
 
@@ -1508,25 +1764,45 @@ function viewAbx(){
    ============================================================ */
 let editingLabCaseId = null;
 
-function viewLabSurv(){
+function diffCell(manual, computed){
+  if(manual==='' || manual===null || manual===undefined) return '—';
+  var d = num(manual) - computed;
+  if(d === 0) return '✓ مطابق';
+  return '<span style="color:var(--alert); font-weight:700;">' + (d>0?'+':'') + d + '</span>';
+}
+function mismatchList(rep, s){
+  var out = [];
+  if(rep.totalCultures!=='' && rep.totalCultures!==null && rep.totalCultures!==undefined && num(rep.totalCultures)!==s.total) out.push('إجمالي المزارع ' + rep.totalCultures + ' مقابل ' + s.total);
+  if(rep.resistant!=='' && rep.resistant!==null && rep.resistant!==undefined && num(rep.resistant)!==s.totalResistant) out.push('المقاومة ' + rep.resistant + ' مقابل ' + s.totalResistant);
+  if(rep.klebsiellaResistant!=='' && rep.klebsiellaResistant!==null && rep.klebsiellaResistant!==undefined && num(rep.klebsiellaResistant)!==s.klebsiellaResistant) out.push('الكليبسيلا ' + rep.klebsiellaResistant + ' مقابل ' + s.klebsiellaResistant);
+  return out.join(' · ');
+}
+function labUsedNumbers(){
   const s = labSurvSummary();
-  const editingLab = editingLabCaseId ? state.labCases.find(c=>c.id===editingLabCaseId) : null;
-  const rows = state.labCases.map(c=>{
+  const rep = s.reported;
+  const used = { total: s.total, resistant: s.totalResistant, klebsiella: s.klebsiellaResistant, fromLab: false };
+  used.rate = rate(used.resistant, s.patientDays, 1000);
+  used.klebsiellaRate = rate(used.klebsiella, s.patientDays, 1000);
+  return { s: s, used: used };
+}
+
+function viewLabSurv(){
+  const pack = labUsedNumbers();
+  const s = pack.s, used = pack.used;
+  const editingLab = editingLabCaseId ? state.labCases.find(function(c){ return c.id===editingLabCaseId; }) : null;
+  const e = editingLab || {};
+  if(editingLab) draftFromCase(editingLab); else if(!editingLabCaseId) draftAbx = {};
+
+  const rows = (state.labCases||[]).map(function(c){
     const day = calendarDay(c.admissionDate, c.cultureDate);
-    const cls = classifyHAI(day, 4);
-    return `
-    <tr>
-      <td>${c.patientName||'—'}</td><td>${c.medicalRecord||'—'}</td><td>${c.patientAge||'—'}</td><td>${c.dept||'—'}</td>
-      <td>${c.admissionDate||'—'}</td><td>${c.dischargeDate||'—'}</td>
-      <td style="max-width:140px; white-space:normal;">${c.diagnosis||'—'}</td>
-      <td style="max-width:160px; white-space:normal;">${c.symptoms||'—'}</td>
-      <td>${c.deviceInsertDate||'—'}</td>
-      <td>${c.cultureDate||'—'}</td><td>${day ?? '—'}</td>
-      <td style="${cls.qualifies===true?'color:var(--good); font-weight:700;':cls.qualifies===false?'color:var(--alert); font-weight:700;':''}">${cls.text}</td>
-      <td>${c.gram||'—'}</td><td>${c.genus||'—'}</td>
-      <td>${c.resistance||'—'}</td><td>${c.sampleType||'—'}</td>
-      <td style="max-width:160px; white-space:normal;">${c.notes||'—'}</td>
-      <td style="font-size:10.5px; color:var(--muted);">${c.createdBy||'—'}</td>
+    const cl = classifyHAI(day, 4);
+    return `<tr>
+      <td>${c.patientName||'—'}</td><td>${c.medicalRecord||'—'}</td><td>${c.patientAge||'—'}</td><td>${c.gender||'—'}</td>
+      <td>${c.dept||'—'}</td><td>${c.admissionDate||'—'}</td><td>${c.cultureDate||'—'}</td>
+      <td>${day===null?'—':day}</td>
+      <td style="${cl.qualifies===true?'color:var(--good);font-weight:700;':cl.qualifies===false?'color:var(--alert);font-weight:700;':''}">${cl.text}</td>
+      <td>${c.genus||'—'}</td><td>${c.resistance||'—'}</td><td>${(c.mechanisms||[]).join('، ')||'—'}</td>
+      <td>${c.sampleType||'—'}</td><td>${c.outcome||'—'}</td>
       <td>
         <button class="btn ghost small" data-editlab="${c.id}">تعديل</button>
         <button class="btn danger small" data-dellab="${c.id}">حذف</button>
@@ -1534,185 +1810,217 @@ function viewLabSurv(){
     </tr>`;
   }).join('');
 
+  const mismatch = ['totalCultures','resistant','klebsiellaResistant'].some(function(k){
+    var v = state.labReport[k];
+    if(v==='' || v===null || v===undefined) return false;
+    var cmp = k==='totalCultures' ? s.total : (k==='resistant' ? s.totalResistant : s.klebsiellaResistant);
+    return num(v) !== cmp;
+  });
+
   document.getElementById('view').innerHTML = `
-    <div class="grid kpi" style="margin-bottom:18px;">
-      ${kpiCard('إجمالي المزارع الإيجابية', s.total, 'مزرعة')}
-      ${kpiCard('إجمالي العينات المقاومة', s.totalResistant, 'أي نمط مقاومة')}
-      ${kpiCard('معدل الميكروبات المقاومة', fmt(s.resistantRate), 'لكل 1000 يوم إقامة')}
+    <div class="grid kpi" style="margin-bottom:12px;">
+      ${kpiCard('عدد نتائج المزارع المسجّلة', s.total, 'نتيجة في السرد')}
+      ${kpiCard('عدد العينات المقاومة', s.totalResistant, 'أي نمط مقاومة')}
+      ${kpiCard('معدل الميكروبات المقاومة', fmt(used.rate), 'لكل 1000 يوم إقامة', '', '', traceLine(used.resistant, s.patientDays, 1000, used.rate))}
     </div>
 
     <div class="card section">
-      <h2>ملخص أنماط المقاومة <span class="tag">تلقائي</span></h2>
-      <div class="grid kpi">
-        ${kpiCard('MDR', s.mdr, fmt(s.mdrPct)+'% من إجمالي المقاوم')}
-        ${kpiCard('XDR', s.xdr, fmt(s.xdrPct)+'% من إجمالي المقاوم')}
-        ${kpiCard('PDR', s.pdr, fmt(s.pdrPct)+'% من إجمالي المقاوم')}
-        ${kpiCard('CRE', s.cre, 'عينة')}
-        ${kpiCard('ESBL', s.esbl, 'عينة')}
-        ${kpiCard('MRSA', s.mrsa, 'عينة')}
-        ${kpiCard('VRE', s.vre, 'عينة')}
-        ${kpiCard('VRSA', s.vrsa, 'عينة')}
-        ${kpiCard('كليبسيلا مقاومة', s.klebsiellaResistant, 'معدل '+fmt(s.klebsiellaRate)+' /1000 يوم إقامة')}
-      </div>
-    </div>
-
-    <div class="card section">
-      <h2>📋 استمارة 8 — معدل حدوث الميكروبات المقاومة <span class="tag">تلقائي</span></h2>
+      <h2>📋 استمارة 8 — معدل حدوث الميكروبات المقاومة</h2>
+      <div class="note">المصدر الوحيد لأرقام الاستمارة هو سرد الترصد المعملي تحت. أي رقم يدوي متسجل من قبل بيظهر هنا للمراجعة بس، ومش بيدخل في المعدل.</div>
+      <div style="overflow:auto; margin-top:8px;">
       <table>
+        <thead><tr><th>البند</th><th>المحسوب من سرد الترصد المعملي</th><th>رقم يدوي مسجّل (للمراجعة)</th><th>الفرق</th></tr></thead>
         <tbody>
-          <tr><td>إجمالي عدد المزارع الإيجابية خلال الشهر</td><td style="font-weight:800;">${s.total}</td></tr>
-          <tr><td>عدد عينات الميكروبات المقاومة للمضادات الحيوية (1)</td><td style="font-weight:800;">${s.totalResistant}</td></tr>
-          <tr><td>عدد عينات بكتيريا الكليبسيلا المقاومة (2)</td><td style="font-weight:800;">${s.klebsiellaResistant}</td></tr>
-          <tr><td>أيام إقامة المرضى (3)</td><td style="font-weight:800;">${s.patientDays}</td></tr>
-          <tr><td>معدل حدوث الميكروبات المقاومة 1000×(3/1)</td><td style="font-weight:800; color:var(--teal);">${fmt(s.resistantRate)}</td></tr>
-          <tr><td>معدل حدوث كليبسيلا المقاومة 1000×(3/2)</td><td style="font-weight:800; color:var(--teal);">${fmt(s.klebsiellaRate)}</td></tr>
+          <tr><td>إجمالي المزارع الإيجابية</td><td><b>${s.total}</b></td>
+            <td><input type="number" min="0" id="repTotal" value="${state.labReport.totalCultures}" style="max-width:110px;"></td>
+            <td>${diffCell(state.labReport.totalCultures, s.total)}</td></tr>
+          <tr><td>عدد عينات الميكروبات المقاومة (1)</td><td><b>${s.totalResistant}</b></td>
+            <td><input type="number" min="0" id="repRes" value="${state.labReport.resistant}" style="max-width:110px;"></td>
+            <td>${diffCell(state.labReport.resistant, s.totalResistant)}</td></tr>
+          <tr><td>عدد عينات الكليبسيلا المقاومة (2)</td><td><b>${s.klebsiellaResistant}</b></td>
+            <td><input type="number" min="0" id="repKleb" value="${state.labReport.klebsiellaResistant}" style="max-width:110px;"></td>
+            <td>${diffCell(state.labReport.klebsiellaResistant, s.klebsiellaResistant)}</td></tr>
+          <tr><td>أيام إقامة المرضى (3)</td><td><b>${s.patientDays}</b> (من بيانات الأقسام اليومية)</td><td>—</td><td>—</td></tr>
+          <tr><td>معدل الميكروبات المقاومة</td><td><b>${fmt(used.rate)}</b> ${traceLine(used.resistant, s.patientDays, 1000, used.rate)}</td><td colspan="2">—</td></tr>
+          <tr><td>معدل الكليبسيلا المقاومة</td><td><b>${fmt(used.klebsiellaRate)}</b> ${traceLine(used.klebsiella, s.patientDays, 1000, used.klebsiellaRate)}</td><td colspan="2">—</td></tr>
         </tbody>
       </table>
+      </div>
+      ${mismatch ? `<div class="alert-item" style="margin-top:8px;">⚠ في رقم يدوي مختلف عن السرد: ${mismatchList(state.labReport, s)}. المعدل محسوب من السرد، فراجع الفرق قبل ما تبعت الاستمارة.</div>` : ''}
     </div>
 
     <div class="card section">
-      <h2>📋 استمارة 9 — نسب أنماط المقاومة <span class="tag">تلقائي</span></h2>
+      <h2>📋 استمارة 9 — نسب أنماط المقاومة</h2>
+      <div style="overflow:auto;">
       <table>
         <thead><tr><th>عدد عينات المقاومة (1)</th><th>MDR (2)</th><th>XDR (3)</th><th>PDR (4)</th><th>MDR%</th><th>XDR%</th><th>PDR%</th></tr></thead>
         <tbody><tr>
-          <td>${s.totalResistant}</td><td>${s.mdr}</td><td>${s.xdr}</td><td>${s.pdr}</td>
+          <td>${used.resistant}</td><td>${s.mdr}</td><td>${s.xdr}</td><td>${s.pdr}</td>
           <td>${fmt(s.mdrPct)}%</td><td>${fmt(s.xdrPct)}%</td><td>${fmt(s.pdrPct)}%</td>
         </tr></tbody>
       </table>
+      </div>
+      <div class="note">MDR وXDR وPDR تُحسب من خانة «نمط المقاومة». آليات المقاومة (ESBL وCRE وMRSA وVRE وVRSA) بتتسجل لوحدها في السرد تحت، فالحالة الواحدة تقدر تكون CRE وMDR في نفس الوقت.</div>
     </div>
 
     <div class="card section">
-      <h2>🧪 سرد نتائج المزارع بالاسم</h2>
-      <div class="note">تصنيف "عدوى مستشفيات (ترصد معملي)" يُحسب تلقائياً وفق قاعدة الترصد المعملي: يوم الدخول = يوم 1، والحالة تُحتسب من اليوم الرابع فأكثر (مختلفة عن الترصد العادي الذي يبدأ من اليوم الثالث).</div>
-      <div class="note">⚠️ الترصد المعملي يعتمد فقط على وجود مزرعة إيجابية بها ميكروب، بغض النظر عن وجود أعراض. أما عدوى المستشفيات الفعلية فتحتاج أعراض إكلينيكية بالإضافة إلى المزرعة أو الأشعة. لذلك: <b>كل حالة عدوى مستشفيات تُعتبر ترصد معملي، لكن ليست كل نتيجة ترصد معملي تُعتبر عدوى مستشفيات</b> — فعّل خيارات الربط أدناه فقط عند وجود أعراض إكلينيكية فعلية مصاحبة.</div>
-      <div style="overflow:auto; border:1px solid var(--border); border-radius:8px; margin-bottom:16px;">
+      <h2>🧪 سرد نتائج المزارع بالاسم <span class="tag">${(state.labCases||[]).length}</span></h2>
+      <div class="note">تصنيف «عدوى مستشفيات (ترصد معملي)» من اليوم الرابع فأكثر (مختلف عن الترصد العادي اللي من اليوم الثالث).</div>
+      <div style="overflow:auto; border:1px solid var(--border); border-radius:14px; margin-bottom:16px;">
       <table class="wide">
-        <thead><tr>
-          <th>اسم المريض</th><th>الرقم الطبي</th><th>السن</th><th>القسم</th><th>تاريخ الدخول</th><th>تاريخ الخروج</th><th>التشخيص</th><th>الأعراض</th><th>تاريخ تركيب الجهاز</th><th>تاريخ المزرعة</th>
-          <th>اليوم التقويمي</th><th>التصنيف</th>
-          <th>Gram</th><th>Genus</th><th>نمط المقاومة</th><th>نوع العينة</th><th>ملاحظات</th><th>أُضيفت بواسطة</th><th></th>
-        </tr></thead>
-        <tbody>${rows.length? rows : `<tr><td colspan="19" style="color:var(--muted);">لا توجد نتائج مسجّلة بعد</td></tr>`}</tbody>
+        <thead><tr><th>اسم المريض</th><th>الرقم الطبي</th><th>السن</th><th>الجنس</th><th>القسم</th><th>تاريخ الدخول</th><th>تاريخ المزرعة</th><th>اليوم التقويمي</th><th>التصنيف</th><th>الميكروب</th><th>المقاومة</th><th>الآلية</th><th>العينة</th><th>الحالة عند الخروج</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="15" style="color:var(--muted);">لا توجد نتائج مسجّلة بعد</td></tr>'}</tbody>
       </table>
       </div>
 
-      <h2 style="font-size:14px;">${editingLab? '✏️ تعديل النتيجة' : '➕ إضافة نتيجة مزرعة جديدة'}</h2>
+      <h2 style="font-size:14px;">${editingLab? '✏️ تعديل النتيجة' : '➕ إضافة نتيجة مزرعة'}</h2>
       <div class="row3">
-        <div class="field"><label>اسم المريض</label><input type="text" id="lPatient" value="${editingLab?.patientName||''}"></div>
-        <div class="field"><label>الرقم الطبي</label><input type="text" id="lRecord" value="${editingLab?.medicalRecord||''}"></div>
-        <div class="field"><label>سن المريض</label><input type="number" min="0" id="lAge" value="${editingLab?.patientAge||''}"></div>
-        <div class="field"><label>القسم</label>
-          <select id="lDept">${selectOptions(ABX_DEPTS.map(d=>d.label), editingLab?.dept)}</select>
-        </div>
-        <div class="field"><label>تاريخ الدخول</label><input type="date" id="lAdmit" value="${editingLab?.admissionDate||''}"></div>
-        <div class="field"><label>تاريخ الخروج</label><input type="date" id="lDischarge" value="${editingLab?.dischargeDate||''}"></div>
-        <div class="field"><label>التشخيص</label><input type="text" id="lDiagnosis" value="${editingLab?.diagnosis||''}"></div>
-        <div class="field"><label>تاريخ سحب المزرعة</label><input type="date" id="lCulture" value="${editingLab?.cultureDate||''}"></div>
-        <div class="field"><label>نوع الميكروب (Gram)</label><select id="lGram">${selectOptions(GRAM_TYPES, editingLab?.gram)}</select></div>
-        <div class="field"><label>الجنس (Genus)</label><input type="text" id="lGenus" placeholder="مثال: Klebsiella" value="${editingLab?.genus||''}"></div>
-        <div class="field"><label>النوع (Species)</label><input type="text" id="lSpecies" value="${editingLab?.species||''}"></div>
-        <div class="field"><label>نمط المقاومة</label><select id="lResist">${selectOptions(RESISTANCE, editingLab?.resistance)}</select></div>
-        <div class="field"><label>نوع العينة</label><select id="lSample">${selectOptions(SAMPLE_TYPES, editingLab?.sampleType)}</select></div>
-        <div class="field"><label>مزرعة سابقة بنفس الميكروب خلال 14 يوم؟</label><select id="lPrior">${selectOptions(['نعم','لا'], editingLab?.priorCulture14d)}</select></div>
-        <div class="field"><label>الأجهزة الغازية</label><input type="text" id="lDevices" placeholder="مثال: CVC / Foley / MV" value="${editingLab?.devices||''}"></div>
-        <div class="field"><label>تاريخ تركيب الجهاز الاختراقي</label><input type="date" id="lDeviceDate" value="${editingLab?.deviceInsertDate||''}"></div>
-        <div class="field"><label>عوامل الخطر</label><input type="text" id="lRisk" placeholder="مثال: سكري، كلى" value="${editingLab?.riskFactors||''}"></div>
+        <div class="field"><label>اسم المريض</label><input type="text" id="lPatient" value="${e.patientName||''}"></div>
+        <div class="field"><label>الرقم الطبي</label><input type="text" id="lRecord" value="${e.medicalRecord||''}"></div>
+        <div class="field"><label>السن</label><input type="number" min="0" id="lAge" value="${e.patientAge||''}"></div>
+        <div class="field"><label>الجنس</label><select id="lGender">${selectOptions(['ذكر','انثى'], e.gender)}</select></div>
+        <div class="field"><label>القسم</label><select id="lDept">${deptOptionsHtml(e.dept)}</select></div>
+        <div class="field"><label>تاريخ الدخول</label><input type="date" id="lAdmit" value="${e.admissionDate||''}"></div>
+        <div class="field"><label>تاريخ الخروج</label><input type="date" id="lDischarge" value="${e.dischargeDate||''}"></div>
+        <div class="field"><label>التشخيص عند الدخول</label><input type="text" id="lDiagnosis" value="${e.diagnosis||''}"></div>
+        <div class="field"><label>تاريخ سحب المزرعة</label><input type="date" id="lCulture" value="${e.cultureDate||''}"></div>
+        <div class="field"><label>المعمل</label><select id="lLab">${selectOptions(['معمل المستشفى','المعمل المشترك','معمل خاص'], e.lab)}</select></div>
+        <div class="field"><label>نوع الميكروب (Gram)</label><select id="lGram">${selectOptions(GRAM_TYPES, e.gram)}</select></div>
+        <div class="field"><label>الجنس البكتيري (Genus)</label><input type="text" id="lGenus" placeholder="Klebsiella" value="${e.genus||''}"></div>
+        <div class="field"><label>النوع (Species)</label><input type="text" id="lSpecies" value="${e.species||''}"></div>
+        <div class="field"><label>نمط المقاومة</label><select id="lResist">${selectOptions(RESISTANCE, e.resistance)}</select></div>
+        <div class="field"><label>آلية المقاومة</label><div class="chip-row">${mechanismChips(e.mechanisms||[])}</div></div>
+        <div class="field"><label>نوع العينة</label><select id="lSample">${selectOptions(SAMPLE_TYPES, e.sampleType)}</select></div>
+        <div class="field"><label>مزرعة دم سابقة بنفس الميكروب خلال 14 يوم؟</label><select id="lPrior">${selectOptions(['نعم','لا'], e.priorCulture14d)}</select></div>
+        <div class="field"><label>تاريخ مزرعة الدم السابقة</label><input type="date" id="lPriorDate" value="${e.priorCultureDate||''}"></div>
+        <div class="field"><label>الأجهزة الغازية</label><div class="chip-row">${deviceChips((e.devices||'').split('/').map(function(x){return x.trim();}).filter(Boolean).map(function(x){
+          if(x.toLowerCase()==='cvc') return 'CVC';
+          if(x.toLowerCase().indexOf('foley')>-1 || x.indexOf('بول')>-1) return 'FOLEY';
+          if(x.toLowerCase()==='mv' || x.indexOf('تنفس')>-1) return 'VENT';
+          return '';
+        }).filter(Boolean))}</div></div>
+        <div class="field"><label>تاريخ تركيب الجهاز</label><input type="date" id="lDeviceDate" value="${e.deviceInsertDate||''}"></div>
+        <div class="field"><label>عوامل الخطورة</label><input type="text" id="lRisk" placeholder="سكري، كلى ..." value="${e.riskFactors||''}"></div>
+        <div class="field"><label>الحالة عند الخروج</label><select id="lOutcome">${selectOptions(OUTCOMES, e.outcome)}</select></div>
       </div>
-      <div class="field"><label>الأعراض</label><textarea id="lSymptoms" rows="2" style="width:100%; padding:6px 7px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${editingLab?.symptoms||''}</textarea></div>
-      <div class="field"><label>ملاحظات</label><textarea id="lNotes" rows="2" style="width:100%; padding:6px 7px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${editingLab?.notes||''}</textarea></div>
-      <label style="display:flex; align-items:center; gap:6px; font-size:13px; margin-bottom:8px; cursor:pointer;">
-        <input type="checkbox" id="lLinkCase" ${editingLab?.linkedInfectionCaseId? 'checked':''}>
-        سجّل نفس الحالة في سجل حالات العدوى (الترصد العادي) أيضاً — يعمل فقط إذا كان القسم "العناية المركزة" أو "الحضانة" أو "PICU"
+      <div class="field"><label>الأعراض</label><textarea id="lSymptoms" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${e.symptoms||''}</textarea></div>
+
+      <div class="field"><label>الحساسية للمضادات: اضغط المضاد مرة = حساس (S)، تاني = متوسط (I)، تالت = مقاوم (R)، رابع = مسح</label>
+        ${abxGridHtml()}
+        <div class="note">اللي هتختاره هنا هو نفس اللي بيطلع في أعمدة الحساس/المتوسط/المقاوم في سرد الترصد المعملي.</div>
+      </div>
+
+      <label style="display:flex; align-items:center; gap:6px; font-size:13px; margin-bottom:6px; cursor:pointer;">
+        <input type="checkbox" id="lContinue" ${e.continuePrev?'checked':''}> استمرار عدوى من الشهر السابق
       </label>
-      <div class="field"><label>نوع العدوى (مطلوب فقط عند تفعيل الربط أعلاه)</label><select id="lInfType">${selectOptions(INFECTION_TYPES, '')}</select></div>
+      <div class="field"><label>ملاحظات</label><textarea id="lNotes" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${e.notes||''}</textarea></div>
+      <label style="display:flex; align-items:center; gap:6px; font-size:13px; margin-bottom:8px; cursor:pointer;">
+        <input type="checkbox" id="lLinkCase" ${e.linkedInfectionCaseId?'checked':''}>
+        سجّل نفس الحالة في سرد حالات العدوى كمان
+      </label>
+      <div class="field"><label>نوع العدوى (لو الربط متفعل)</label><select id="lInfType">${selectOptions(INFECTION_TYPES, '')}</select></div>
       <button class="btn" id="btnAddLab">${editingLab? '💾 حفظ التعديل' : '➕ إضافة النتيجة'}</button>
-      ${editingLab? `<button class="btn ghost" id="btnCancelEditLab">إلغاء</button>` : ''}
-      <div class="note">معدل الميكروبات المقاومة = إجمالي العينات المقاومة (أي نمط غير "لا يوجد") ÷ إجمالي أيام إقامة المرضى (كل الأقسام) × 1000.</div>
+      ${editingLab? '<button class="btn ghost" id="btnCancelEditLab">إلغاء</button>' : ''}
     </div>
 
     <div class="card section">
-      <h2>📤 تصدير مستقل — تقرير الترصد المعملي نصف الشهري</h2>
-      <div class="note">الترصد المعملي بيتطلب تقرير كل نصف شهر (عكس باقي أجزاء النظام اللي بتتصدّر شهرياً). الزرار ده بينزّل ملف Excel مستقل يحتوي على سرد النتائج + استمارة 8 و9 فقط، من غير باقي بيانات المستشفى.</div>
+      <h2>📤 تصدير مستقل — تقرير الترصد المعملي</h2>
+      <div class="note">بينزّل ملف فيه سرد النتائج + استمارة 8 و9، من غير باقي بيانات المستشفى.</div>
       <button class="btn" id="btnExportLab">⬇️ تنزيل تقرير الترصد المعملي (Excel مستقل)</button>
     </div>`;
 
-  document.getElementById('view').querySelectorAll('button[data-editlab]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{ editingLabCaseId = btn.dataset.editlab; viewLabSurv(); });
-  });
-  const cancelLabBtn = document.getElementById('btnCancelEditLab');
-  if(cancelLabBtn) cancelLabBtn.addEventListener('click', ()=>{ editingLabCaseId=null; viewLabSurv(); });
-  document.getElementById('btnExportLab').addEventListener('click', ()=>exportLabSurvOnly());
-
-  document.getElementById('view').querySelectorAll('button[data-dellab]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
-      if(!confirm('هل تريد حذف هذه النتيجة؟')) return;
-      const c = state.labCases.find(x=>x.id===btn.dataset.dellab);
-      if(c?.linkedInfectionCaseId){ state.infectionCases = state.infectionCases.filter(ic=>ic.id!==c.linkedInfectionCaseId); }
-      if(c?.linkedSsiCaseId){ state.ssiCases = state.ssiCases.filter(sc=>sc.id!==c.linkedSsiCaseId); }
-      state.labCases = state.labCases.filter(c=>c.id!==btn.dataset.dellab);
-      if(editingLabCaseId===btn.dataset.dellab) editingLabCaseId=null;
+  ['repTotal','repRes','repKleb'].forEach(function(id){
+    var el = document.getElementById(id);
+    if(!el) return;
+    el.addEventListener('change', function(){
+      var map = { repTotal:'totalCultures', repRes:'resistant', repKleb:'klebsiellaResistant' };
+      state.labReport[map[id]] = el.value;
       queueSave(); viewLabSurv();
     });
   });
-  document.getElementById('btnAddLab').addEventListener('click', ()=>{
-    const c = editingLab || emptyLabCase();
-    c.patientName = document.getElementById('lPatient').value;
-    c.medicalRecord = document.getElementById('lRecord').value;
-    c.patientAge = document.getElementById('lAge').value;
-    c.dept = document.getElementById('lDept').value;
-    c.admissionDate = document.getElementById('lAdmit').value;
-    c.dischargeDate = document.getElementById('lDischarge').value;
-    c.diagnosis = document.getElementById('lDiagnosis').value;
-    c.symptoms = document.getElementById('lSymptoms').value;
-    c.deviceInsertDate = document.getElementById('lDeviceDate').value;
-    c.cultureDate = document.getElementById('lCulture').value;
-    c.gram = document.getElementById('lGram').value;
-    c.genus = document.getElementById('lGenus').value;
-    c.species = document.getElementById('lSpecies').value;
-    c.resistance = document.getElementById('lResist').value;
-    c.sampleType = document.getElementById('lSample').value;
-    c.priorCulture14d = document.getElementById('lPrior').value;
-    c.devices = document.getElementById('lDevices').value;
-    c.riskFactors = document.getElementById('lRisk').value;
-    c.notes = document.getElementById('lNotes').value;
+  document.getElementById('view').querySelectorAll('[data-mech],[data-dev]').forEach(function(b){
+    b.addEventListener('click', function(){ b.classList.toggle('on'); });
+  });
+  wireAbxGrid();
+  document.getElementById('view').querySelectorAll('button[data-editlab]').forEach(function(b){
+    b.addEventListener('click', function(){ editingLabCaseId = b.dataset.editlab; viewLabSurv(); });
+  });
+  var cancelLabBtn = document.getElementById('btnCancelEditLab');
+  if(cancelLabBtn) cancelLabBtn.addEventListener('click', function(){ editingLabCaseId=null; viewLabSurv(); });
+  document.getElementById('btnExportLab').addEventListener('click', function(){ exportLabSurvOnly(); });
+  document.getElementById('view').querySelectorAll('button[data-dellab]').forEach(function(b){
+    b.addEventListener('click', function(){
+      if(!confirm('هل تريد حذف هذه النتيجة؟')) return;
+      var c = state.labCases.find(function(x){ return x.id===b.dataset.dellab; });
+      if(c && c.linkedInfectionCaseId){ state.infectionCases = state.infectionCases.filter(function(ic){ return ic.id!==c.linkedInfectionCaseId; }); }
+      if(c && c.linkedSsiCaseId){ state.ssiCases = state.ssiCases.filter(function(sc){ return sc.id!==c.linkedSsiCaseId; }); }
+      state.labCases = state.labCases.filter(function(x){ return x.id!==b.dataset.dellab; });
+      if(editingLabCaseId===b.dataset.dellab) editingLabCaseId=null;
+      queueSave(); viewLabSurv();
+    });
+  });
+
+  document.getElementById('btnAddLab').addEventListener('click', function(){
+    var c = editingLab || emptyLabCase();
+    var g = function(id){ var el=document.getElementById(id); return el? el.value : ''; };
+    c.hospital = state.facility.name || '';
+    c.patientName = g('lPatient');
+    c.medicalRecord = g('lRecord');
+    c.patientAge = g('lAge');
+    c.gender = g('lGender');
+    c.dept = g('lDept');
+    c.admissionDate = g('lAdmit');
+    c.dischargeDate = g('lDischarge');
+    c.diagnosis = g('lDiagnosis');
+    c.symptoms = g('lSymptoms');
+    c.cultureDate = g('lCulture');
+    c.lab = g('lLab');
+    c.gram = g('lGram');
+    c.genus = g('lGenus');
+    c.species = g('lSpecies');
+    c.resistance = g('lResist');
+    c.mechanisms = readChips('mech');
+    c.sampleType = g('lSample');
+    c.priorCulture14d = g('lPrior');
+    c.priorCultureDate = g('lPriorDate');
+    c.deviceInsertDate = g('lDeviceDate');
+    c.devices = readChips('dev').join('/');
+    c.riskFactors = g('lRisk');
+    c.outcome = g('lOutcome');
+    c.notes = g('lNotes');
+    c.continuePrev = document.getElementById('lContinue').checked;
+    var ab = abxFromDraft();
+    c.abxS = ab.s; c.abxI = ab.i; c.abxR = ab.r;
     if(!c.patientName){ showToast('من فضلك أدخل اسم المريض على الأقل'); return; }
 
-    const wantLink = document.getElementById('lLinkCase').checked;
-    const mappedDept = mapLabDeptToCaseDept(c.dept);
-    if(wantLink && mappedDept){
-      let ic = c.linkedInfectionCaseId ? state.infectionCases.find(x=>x.id===c.linkedInfectionCaseId) : null;
-      const infType = document.getElementById('lInfType').value;
-      if(!ic){ ic = emptyInfectionCase(mappedDept); c.linkedInfectionCaseId = ic.id; ic.linkedLabCaseId = c.id; state.infectionCases.push(ic); }
-      ic.patientName = c.patientName;
-      ic.medicalRecord = c.medicalRecord;
-      ic.patientAge = c.patientAge;
-      ic.admissionDate = c.admissionDate;
-      ic.dischargeDate = c.dischargeDate;
-      ic.diagnosis = c.diagnosis;
-      ic.symptoms = c.symptoms;
-      ic.deviceInsertDate = c.deviceInsertDate;
-      ic.onsetDate = c.cultureDate;
-      ic.infectionType = infType;
-      ic.organism = c.genus;
-      ic.resistance = c.resistance;
-      ic.sampleType = c.sampleType;
-      ic.createdBy = ic.createdBy || currentUser?.email || 'غير معروف';
+    var wantLink = document.getElementById('lLinkCase').checked;
+    var mapped = deptIdByName(c.dept);
+    if(wantLink && mapped){
+      var ic = c.linkedInfectionCaseId ? state.infectionCases.find(function(x){ return x.id===c.linkedInfectionCaseId; }) : null;
+      var infType = g('lInfType');
+      if(!ic){ ic = emptyInfectionCase(mapped); c.linkedInfectionCaseId = ic.id; ic.linkedLabCaseId = c.id; state.infectionCases.push(ic); }
+      ic.patientName = c.patientName; ic.medicalRecord = c.medicalRecord; ic.patientAge = c.patientAge;
+      ic.gender = c.gender; ic.admissionDate = c.admissionDate; ic.dischargeDate = c.dischargeDate;
+      ic.diagnosis = c.diagnosis; ic.symptoms = c.symptoms; ic.deviceInsertDate = c.deviceInsertDate;
+      ic.onsetDate = c.cultureDate; ic.cultureDate = c.cultureDate; ic.infectionType = infType;
+      ic.organism = c.genus; ic.resistance = c.resistance; ic.mechanisms = c.mechanisms.slice();
+      ic.sampleType = c.sampleType; ic.outcome = c.outcome;
+      ic.createdBy = ic.createdBy || (currentUser && currentUser.email ? currentUser.email : 'غير معروف');
       ic.createdAt = ic.createdAt || new Date().toISOString();
-    } else if(wantLink && !mappedDept){
-      showToast('تم حفظ نتيجة المعمل، لكن الربط مش هيشتغل إلا لو القسم "العناية المركزة" أو "الحضانة" أو "PICU"');
+    } else if(wantLink && !mapped){
+      showToast('تم الحفظ، لكن الربط محتاج القسم يكون من أقسام المنشأة');
     } else if(!wantLink && c.linkedInfectionCaseId){
-      state.infectionCases = state.infectionCases.filter(ic=>ic.id!==c.linkedInfectionCaseId);
+      state.infectionCases = state.infectionCases.filter(function(ic){ return ic.id!==c.linkedInfectionCaseId; });
       c.linkedInfectionCaseId = null;
     }
 
     if(!editingLab){
-      c.createdBy = currentUser?.email || 'غير معروف';
+      c.createdBy = currentUser && currentUser.email ? currentUser.email : 'غير معروف';
       c.createdAt = new Date().toISOString();
       state.labCases.push(c);
     }
     queueSave(); showToast(editingLab? 'تم حفظ التعديل' : 'تمت إضافة النتيجة');
-    editingLabCaseId = null;
-    viewLabSurv();
+    editingLabCaseId = null; viewLabSurv();
   });
 }
 
@@ -1720,38 +2028,55 @@ function viewLabSurv(){
    EXPORT: Lab surveillance only (bi-weekly report — independent
    of the monthly full-workbook export)
    ============================================================ */
+function labRowsForExport(){
+  return (state.labCases||[]).map(function(c){
+    var day = calendarDay(c.admissionDate, c.cultureDate);
+    var cl = classifyHAI(day, 4);
+    return [state.facility.directorate||'', c.hospital||state.facility.name||'', c.patientName, c.medicalRecord, c.patientAge, c.gender,
+      c.diagnosis, c.dept, c.admissionDate, c.cultureDate, c.lab, c.gram, c.genus, c.species, c.resistance,
+      (c.abxS||[]).map(abxName).join(' • '), (c.abxI||[]).map(abxName).join(' • '), (c.abxR||[]).map(abxName).join(' • '),
+      c.sampleType, c.priorCulture14d, c.priorCultureDate, c.devices, c.riskFactors, (c.mechanisms||[]).join('، '),
+      c.outcome||'', c.continuePrev?'استمرار من الشهر السابق':'', day===null?'':day, cl.text, c.notes||''];
+  });
+}
+const LAB_HEAD = ['الجهة التابعة','اسم المستشفى','اسم المريض','رقم الملف الطبي','السن','الجنس','التشخيص عند الدخول','اسم القسم',
+  'تاريخ الدخول','تاريخ سحب المزرعة','المعمل','نوع الميكروب','الجنس البكتيري','النوع','نمط المقاومة',
+  'Sensitive','Intermediate','Resistant','نوع العينة','مزرعة دم سابقة خلال 14 يوم','تاريخ مزرعة الدم السابقة',
+  'الأجهزة','عوامل الخطورة','آلية المقاومة','الحالة عند الخروج','ملاحظة','اليوم التقويمي','التصنيف','ملاحظات'];
+
+function form8Rows(){
+  var pack = labUsedNumbers(); var s = pack.s, used = pack.used;
+  return [
+    ['استمارة (8) — معدل حدوث الميكروبات المقاومة للمضادات الحيوية'],
+    ['المنشأة', state.facility.name||'', 'الجهة التابعة', state.facility.directorate||'', 'الفترة', state.facility.period||''],
+    [],
+    ['م','المستشفى','إجمالي عدد المزارع الإيجابية','عدد عينات الميكروبات المقاومة (1)','عدد عينات الكليبسيلا المقاومة (2)','أيام إقامة المرضى (3)','معدل الميكروبات المقاومة 1000×(1/3)','معدل الكليبسيلا المقاومة 1000×(2/3)'],
+    [1, state.facility.name||'', used.total, used.resistant, used.klebsiella, s.patientDays, fmt(used.rate), fmt(used.klebsiellaRate)],
+    [],
+    ['المصدر: سرد الترصد المعملي (المصدر الوحيد للأرقام).'],
+    ['مسئول الترصد', '', 'رئيس فريق مكافحة العدوى', '', 'مدير المستشفى', '']
+  ];
+}
+function form9Rows(){
+  var pack = labUsedNumbers(); var s = pack.s, used = pack.used;
+  return [
+    ['استمارة (9) — نسب أنماط المقاومة'],
+    ['المنشأة', state.facility.name||'', 'الفترة', state.facility.period||''],
+    [],
+    ['م','المستشفى','عدد عينات الميكروبات المقاومة (1)','MDR (2)','XDR (3)','PDR (4)','MDR%','XDR%','PDR%'],
+    [1, state.facility.name||'', used.resistant, s.mdr, s.xdr, s.pdr, fmt(s.mdrPct), fmt(s.xdrPct), fmt(s.pdrPct)],
+    [],
+    ['مسئول الترصد', '', 'رئيس فريق مكافحة العدوى', '', 'مدير المستشفى', '']
+  ];
+}
+
 function exportLabSurvOnly(){
   const wb2 = XLSX.utils.book_new();
-  const s = labSurvSummary();
   const period = state.facility.period || new Date().toISOString().slice(0,7);
-
-  const labHead = ['اسم المريض','الرقم الطبي','السن','القسم','تاريخ الدخول','تاريخ الخروج','التشخيص','الأعراض','تاريخ تركيب الجهاز','تاريخ سحب المزرعة','اليوم التقويمي','التصنيف','Gram','Genus','Species','نمط المقاومة','نوع العينة','مزرعة سابقة خلال 14 يوم','الأجهزة','عوامل الخطر','ملاحظات','أُضيفت بواسطة'];
-  const labRows = state.labCases.map(c=>{
-    const day = calendarDay(c.admissionDate, c.cultureDate);
-    const cls = classifyHAI(day, 4);
-    return [c.patientName,c.medicalRecord,c.patientAge,c.dept,c.admissionDate,c.dischargeDate,c.diagnosis,c.symptoms,c.deviceInsertDate,c.cultureDate,day??'',cls.text,c.gram,c.genus,c.species,c.resistance,c.sampleType,c.priorCulture14d,c.devices,c.riskFactors,c.notes||'',c.createdBy||''];
-  });
-  XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet([labHead, ...labRows]), 'الترصد المعملي');
-
-  const form8 = [
-    ['استمارة 8 — معدل حدوث الميكروبات المقاومة'],
-    [],
-    ['إجمالي عدد المزارع الإيجابية', s.total],
-    ['عدد عينات الميكروبات المقاومة (1)', s.totalResistant],
-    ['عدد عينات كليبسيلا المقاومة (2)', s.klebsiellaResistant],
-    ['أيام إقامة المرضى (3)', s.patientDays],
-    ['معدل حدوث الميكروبات المقاومة 1000×(3/1)', fmt(s.resistantRate)],
-    ['معدل حدوث كليبسيلا المقاومة 1000×(3/2)', fmt(s.klebsiellaRate)],
-  ];
-  XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet(form8), 'استمارة 8');
-
-  const form9 = [
-    ['عدد عينات المقاومة (1)','MDR (2)','XDR (3)','PDR (4)','MDR%','XDR%','PDR%'],
-    [s.totalResistant, s.mdr, s.xdr, s.pdr, fmt(s.mdrPct)+'%', fmt(s.xdrPct)+'%', fmt(s.pdrPct)+'%'],
-  ];
-  XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet(form9), 'استمارة 9');
-
-  const fname = `الترصد_المعملي_${(state.facility.name||'المنشأة').replace(/[^\u0600-\u06FFa-zA-Z0-9]/g,'_')}_${period}.xlsx`;
+  XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet([LAB_HEAD].concat(labRowsForExport())), 'الترصد المعملي');
+  XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet(form8Rows()), 'استمارة 8');
+  XLSX.utils.book_append_sheet(wb2, XLSX.utils.aoa_to_sheet(form9Rows()), 'استمارة 9');
+  const fname = 'الترصد_المعملي_' + ((state.facility.name||'المنشأة').replace(/[^\u0600-\u06FFa-zA-Z0-9]/g,'_')) + '_' + period + '.xlsx';
   XLSX.writeFile(wb2, fname);
   showToast('تم تنزيل تقرير الترصد المعملي');
 }
@@ -1761,25 +2086,52 @@ function exportLabSurvOnly(){
    ============================================================ */
 function viewSettings(){
   const f = state.facility;
+  const deps = state.departments || [];
+  const deptRows = deps.map(function(d){
+    const cases = (state.infectionCases||[]).filter(function(c){ return c.dept===d.id; }).length;
+    return `<tr>
+      <td><input type="text" data-dname="${d.id}" value="${d.name||''}" placeholder="اسم القسم"></td>
+      <td><select data-dkind="${d.id}">
+        <option value="daily" ${d.kind==='daily'?'selected':''}>سجل يومي عادي</option>
+        <option value="weight" ${d.kind==='weight'?'selected':''}>حضانة بفئات الوزن</option>
+      </select></td>
+      <td>${cases}</td>
+      <td><button class="btn danger small" data-ddel="${d.id}">حذف</button></td>
+    </tr>`;
+  }).join('');
+
   document.getElementById('view').innerHTML = `
     <div class="card section">
       <h2>بيانات المنشأة والتقرير</h2>
       <div class="row2">
-        <div class="field"><label>اسم المنشأة الصحية</label><input type="text" id="fName" value="${f.name}"></div>
-        <div class="field"><label>القسم / الجناح</label><input type="text" id="fDept" value="${f.dept}"></div>
-        <div class="field"><label>فترة الترصد (السنة/الشهر)</label><input type="text" id="fPeriod" value="${f.period}"></div>
-        <div class="field"><label>أُعدت بواسطة</label><textarea id="fPrep" rows="2" style="width:100%; padding:6px 7px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:13px; text-align:right; resize:vertical;">${f.preparedBy}</textarea></div>
-        <div class="field"><label>راجعها (لجنة مكافحة العدوى)</label><input type="text" id="fRev" value="${f.reviewedBy}"></div>
-        <div class="field"><label>تاريخ الاعتماد</label><input type="date" id="fDate" value="${f.approvalDate}"></div>
+        <div class="field"><label>اسم المنشأة الصحية</label><input type="text" id="fName" value="${f.name||''}"></div>
+        <div class="field"><label>الجهة التابعة</label><input type="text" id="fDirectorate" placeholder="مثال: مديرية الشئون الصحية بمطروح" value="${f.directorate||''}"></div>
+        <div class="field"><label>القسم / الجناح</label><input type="text" id="fDept" value="${f.dept||''}"></div>
+        <div class="field"><label>فترة الترصد (السنة/الشهر)</label><input type="text" id="fPeriod" value="${f.period||''}"></div>
+        <div class="field"><label>أُعدت بواسطة</label><input type="text" id="fPrep" value="${f.preparedBy||''}"></div>
+        <div class="field"><label>راجعها (لجنة مكافحة العدوى)</label><input type="text" id="fRev" value="${f.reviewedBy||''}"></div>
+        <div class="field"><label>تاريخ الاعتماد</label><input type="date" id="fDate" value="${f.approvalDate||''}"></div>
       </div>
+    </div>
+
+    <div class="card section">
+      <h2>أقسام المنشأة <span class="tag">${deps.length}</span></h2>
+      <div style="overflow:auto;">
+      <table>
+        <thead><tr><th>اسم القسم</th><th>نوع السجل</th><th>حالات مسجّلة</th><th></th></tr></thead>
+        <tbody>${deptRows || '<tr><td colspan="4" style="color:var(--muted);">مفيش أقسام، أضف واحد</td></tr>'}</tbody>
+      </table>
+      </div>
+      <button class="btn" id="btnAddDept" style="margin-top:10px;">➕ إضافة قسم</button>
+      <div class="note">«سجل يومي عادي» = 31 يوم بعدد المرضى وأيام الأجهزة. «حضانة بفئات الوزن» = خمس فئات وزن × 31 يوم. الحذف ممنوع لو القسم فيه حالات مسجّلة.</div>
     </div>
 
     <div class="card section">
       <h2>التعريفات — VAP مقابل VAE</h2>
       <div class="def-block"><h3>VAP — Ventilator-Associated Pneumonia</h3>
-        <p>الالتهاب الرئوي المرتبط بجهاز التنفس الصناعي: عدوى رئوية إكلينيكية تُشخَّص وفق معايير NHSN لدى مريض موصول بجهاز تنفس لأكثر من 48 ساعة، بالاعتماد على معايير إكلينيكية وإشعاعية ومخبرية محددة. تُحتسب ضمن مؤشر VAP الرسمي.</p></div>
+        <p>الالتهاب الرئوي المرتبط بجهاز التنفس الصناعي: عدوى رئوية إكلينيكية تُشخَّص وفق معايير NHSN لدى مريض موصول بجهاز تنفس لأكثر من 48 ساعة. تُحتسب ضمن مؤشر VAP الرسمي.</p></div>
       <div class="def-block"><h3>VAE — Ventilator-Associated Event</h3>
-        <p>مفهوم ترصد أوسع من VAP وليس مرادفاً له: يعتمد على معايير موضوعية (تدهور الأكسجة بعد فترة استقرار/تحسن) وفق خوارزمية NHSN المتدرجة (VAC ← IVAC ← Possible/Probable VAP). لا يُحتسب تلقائياً كحالة VAP إلا إذا استوفى معاييرها الإكلينيكية الكاملة بشكل منفصل.</p></div>
+        <p>مفهوم ترصد أوسع من VAP وليس مرادفاً له: يعتمد على معايير موضوعية (تدهور الأكسجة) وفق خوارزمية NHSN المتدرجة. لا يُحتسب تلقائياً كحالة VAP.</p></div>
     </div>
 
     <div class="card section">
@@ -1791,10 +2143,11 @@ function viewSettings(){
           <tr><td>معدل CLABSI / CAUTI / VAP</td><td><code>الحالات ÷ أيام الجهاز × 1000</code></td></tr>
           <tr><td>نسبة استخدام الجهاز (DUR)</td><td><code>أيام الجهاز ÷ أيام الإقامة × 100</code></td></tr>
           <tr><td>الحالات غير المرتبطة بالجهاز</td><td><code>الإجمالي − الحالات المرتبطة بالجهاز</code></td></tr>
-          <tr><td>بيانات الحضانة</td><td><code>تُجمع أيام المرضى/الأجهزة من 5 فئات وزن ميلاد، ثم تُعامل كقسم واحد ("الحضانة") في حساب المعدلات</code></td></tr>
-          <tr><td>معدل SSI لكل نوع عملية</td><td><code>حالات SSI لهذا النوع ÷ عدد عملياته × 100</code></td></tr>
-          <tr><td>معدل SSI الكلي</td><td><code>إجمالي حالات SSI (كل الأنواع) ÷ إجمالي العمليات (كل الأنواع) × 100</code></td></tr>
-          <tr><td>تنبيه جودة البيانات</td><td><code>أيام الجهاز > أيام الإقامة ⇒ تنبيه</code></td></tr>
+          <tr><td>معدل SSI (مُجراة)</td><td><code>حالات SSI ÷ العمليات المُجراة × 100</code></td></tr>
+          <tr><td>معدل SSI (متابَعة)</td><td><code>حالات SSI ÷ العمليات التي تمت متابعتها × 100</code></td></tr>
+          <tr><td>معدل الميكروبات المقاومة</td><td><code>العينات المقاومة ÷ أيام إقامة المرضى × 1000</code></td></tr>
+          <tr><td>نسب MDR / XDR / PDR</td><td><code>عدد النمط ÷ عدد العينات المقاومة × 100</code></td></tr>
+          <tr><td>تنبيه جودة البيانات</td><td><code>أيام الجهاز &gt; أيام الإقامة ⇒ تنبيه</code></td></tr>
         </tbody>
       </table>
       </div>
@@ -1809,54 +2162,94 @@ function viewSettings(){
 
     <div class="card section">
       <h2>📊 التصدير الشهري إلى Excel</h2>
-      <p style="font-size:13px; margin:0 0 10px 0;">في آخر كل شهر، نزّل نسخة Excel من كل البيانات المُدخلة (تجميع البيانات، BSI &amp; CLABSI، UTI &amp; CAUTI، HAP &amp; VAP، العمليات الجراحية) بنفس ترتيب الشيت الأصلي.</p>
+      <p style="font-size:13px; margin:0 0 10px 0;">في آخر كل شهر، نزّل نسخة Excel من كل البيانات المُدخلة بنفس ترتيب النماذج.</p>
       <div class="row2">
         <button class="btn" id="btnExport">⬇️ تنزيل نسخة Excel من الشهر الحالي</button>
         <button class="btn ghost" id="btnCloseMonth">📁 إغلاق الشهر وبدء شهر جديد</button>
       </div>
-      <div class="note">"إغلاق الشهر" بينزّل نسخة Excel تلقائياً أولاً، وبعدين بيحفظ أرقام CAUTI/CLABSI/VAP كـ"الشهر السابق" في لوحة المتابعة، وبيصفّر خانات الإدخال (بيانات المنشأة بتفضل زي ما هي).</div>
+      <div class="note">«إغلاق الشهر» بينزّل نسخة Excel أولاً، ويحفظ نسخة في الأرشيف، ويصفّر خانات الإدخال (بيانات المنشأة والأقسام بتفضل زي ما هي).</div>
     </div>
 
     <div class="card section">
       <h2>إدارة البيانات</h2>
       <button class="btn danger" id="btnReset">مسح كل البيانات والبدء من جديد</button>
-      <div class="note">هذا الزر يمسح كل الأرقام المُدخلة نهائياً (بيانات المنشأة، السجل اليومي، حالات العدوى). لا يمكن التراجع بعده.</div>
+      <div class="note">هذا الزر يمسح كل الأرقام المُدخلة نهائياً. لا يمكن التراجع بعده.</div>
     </div>
 
     <div class="card section" style="text-align:center;">
-      <div style="font-size:11px; color:var(--muted); line-height:1.8;">
-        تطوير وإنشاء<br>
-        <b style="color:var(--navy-deep); font-size:13px;">د. أحمد عبدالله سعيد</b><br>
-        أخصائي مكافحة العدوى وإدارة المستشفيات
+      <div class="credit" style="margin:0;">
+        <div>تطوير وإنشاء</div>
+        <b>د. أحمد عبدالله سعيد</b>
+        <div>أخصائي مكافحة العدوى وإدارة المستشفيات</div>
       </div>
     </div>`;
 
-  ['fName','fDept','fPeriod','fPrep','fRev','fDate'].forEach(id=>{
-    document.getElementById(id).addEventListener('input', e=>{
-      const map = {fName:'name',fDept:'dept',fPeriod:'period',fPrep:'preparedBy',fRev:'reviewedBy',fDate:'approvalDate'};
-      state.facility[map[id]] = e.target.value; queueSave(); renderHead();
+  [['fName','name'],['fDirectorate','directorate'],['fDept','dept'],['fPeriod','period'],['fPrep','preparedBy'],['fRev','reviewedBy'],['fDate','approvalDate']].forEach(function(pair){
+    var el = document.getElementById(pair[0]);
+    if(!el) return;
+    el.addEventListener('input', function(){ state.facility[pair[1]] = el.value; queueSave(); renderHead(); });
+  });
+
+  document.getElementById('view').querySelectorAll('[data-dname]').forEach(function(inp){
+    inp.addEventListener('change', function(){
+      var d = deptById(inp.dataset.dname);
+      if(d){ d.name = inp.value; queueSave(); showToast('تم حفظ اسم القسم'); }
     });
   });
-  document.getElementById('btnExport').addEventListener('click', ()=>exportToExcel());
-  document.getElementById('btnCloseMonth').addEventListener('click', async ()=>{
-    if(!confirm('هيتم تنزيل نسخة Excel من الشهر الحالي، وحفظ نسخة في الأرشيف المشترك، وبعدها تصفير كل الأرقام (غير بيانات المنشأة) عشان تبدأ شهر جديد. متأكد؟')) return;
+  document.getElementById('view').querySelectorAll('[data-dkind]').forEach(function(sel){
+    sel.addEventListener('change', function(){
+      var d = deptById(sel.dataset.dkind);
+      if(!d) return;
+      d.kind = sel.value;
+      if(d.kind==='daily' && !state.census[d.id]) state.census[d.id] = defaultCensusDays();
+      queueSave(); showToast('تم تغيير نوع السجل'); viewSettings();
+    });
+  });
+  document.getElementById('view').querySelectorAll('[data-ddel]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var id = b.dataset.ddel;
+      var n = (state.infectionCases||[]).filter(function(c){ return c.dept===id; }).length;
+      if(n>0){ showToast('مش هينفع تحذف قسم فيه '+n+' حالة مسجّلة'); return; }
+      if(!confirm('حذف القسم ده؟')) return;
+      state.departments = state.departments.filter(function(x){ return x.id!==id; });
+      if(state.census) delete state.census[id];
+      queueSave(); viewSettings();
+    });
+  });
+  document.getElementById('btnAddDept').addEventListener('click', function(){
+    var id = newDeptId();
+    state.departments.push({ id:id, name:'قسم جديد', kind:'daily', patientDaysOverride:null });
+    state.census[id] = defaultCensusDays();
+    queueSave(); viewSettings();
+  });
+
+  document.getElementById('btnExport').addEventListener('click', function(){ exportToExcel(); });
+  document.getElementById('btnCloseMonth').addEventListener('click', async function(){
+    if(!confirm('هيتم تنزيل نسخة Excel من الشهر الحالي، وحفظ نسخة في الأرشيف، وبعدها تصفير كل الأرقام (غير بيانات المنشأة والأقسام). متأكد؟')) return;
     exportToExcel();
     await archiveCurrentMonth();
-    const t = computeTotals();
+    var t = computeTotals();
     state.previous.cauti = String(t.cauti);
     state.previous.clabsi = String(t.clabsi);
     state.previous.vap = String(t.vap);
-    const keepFacility = state.facility, keepPrevious = state.previous;
+    var keepFacility = state.facility, keepPrevious = state.previous, keepDeps = state.departments;
     state = defaultState();
     state.facility = keepFacility;
     state.previous = keepPrevious;
+    state.departments = keepDeps;
+    state.census = {};
+    keepDeps.forEach(function(d){ if(d.kind!=='weight') state.census[d.id] = defaultCensusDays(); });
     await saveState();
     showToast('تم إغلاق الشهر، وحُفظت نسخة في الأرشيف');
     currentPage='dashboard'; renderAll();
   });
-  document.getElementById('btnReset').addEventListener('click', async ()=>{
+  document.getElementById('btnReset').addEventListener('click', async function(){
     if(confirm('هل أنت متأكد؟ سيتم مسح كل البيانات نهائياً.')){
+      var keepDeps = state.departments;
       state = defaultState();
+      state.departments = keepDeps;
+      state.census = {};
+      keepDeps.forEach(function(d){ if(d.kind!=='weight') state.census[d.id] = defaultCensusDays(); });
       await saveState();
       showToast('تم مسح البيانات');
       currentPage='dashboard'; renderAll();
@@ -1870,136 +2263,139 @@ function viewSettings(){
    ============================================================ */
 function exportToExcel(customState){
   const original = state;
-  if(customState) state = customState;
+  if(customState) state = migrateState(customState);
   try{
   const wb = XLSX.utils.book_new();
   const t = computeTotals();
   const ssi = ssiRate();
+  const cls = ssiByClass();
   const period = state.facility.period || new Date().toISOString().slice(0,7);
+  const fac = state.facility.name || '';
+  const dir = state.facility.directorate || '';
 
-  // --- الغلاف ---
-  const cover = [
+  // الغلاف
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
     ['نظام ترصد عدوى المنشآت الصحية (HAI Surveillance System)'],
     [],
-    ['اسم المنشأة الصحية', state.facility.name||''],
+    ['اسم المنشأة الصحية', fac],
+    ['الجهة التابعة', dir],
     ['القسم / الجناح', state.facility.dept||''],
     ['فترة الترصد', state.facility.period||''],
     ['أُعدت بواسطة', state.facility.preparedBy||''],
     ['راجعها', state.facility.reviewedBy||''],
     ['تاريخ الاعتماد', state.facility.approvalDate||''],
-    ['تاريخ التصدير', new Date().toLocaleString('ar-EG')],
-  ];
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cover), 'الغلاف');
+    ['تاريخ التصدير', new Date().toLocaleString('ar-EG')]
+  ]), 'الغلاف');
 
-  // --- تجميع بيانات ---
-  const censusHead = ['اليوم','عدد المرضى','عدد المرضى بقسطرة بولية','قسطرة مركزية مؤقتة','قسطرة مركزية دائمة','مرضى على جهاز تنفس'];
-  const censusRows = state.census.days.map(d=>[d.day, d.patients??'', d.uc??'', d.tempCVC??'', d.permCVC??'', d.vent??'']);
-  const ct = censusTotals();
-  censusRows.push(['الإجمالي', ct.patients, ct.uc, ct.tempCVC, ct.permCVC, ct.vent]);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([censusHead, ...censusRows]), 'تجميع بيانات');
+  // تجميع بيانات: شيت لكل قسم
+  (state.departments||[]).forEach(function(d){
+    const head = ['اليوم','عدد المرضى','عدد المرضى بقسطرة بولية','قسطرة مركزية مؤقتة','قسطرة مركزية دائمة','مرضى على جهاز تنفس'];
+    let rows;
+    if(d.kind==='weight'){
+      const h = ['اليوم'];
+      WEIGHT_CATS.forEach(function(w){ h.push(w.label+' - أيام مرضى', w.label+' - قسطرة بولية', w.label+' - قسطرة مركزية', w.label+' - جهاز تنفس'); });
+      rows = Array.from({length:31}, function(_,i){
+        const r = [i+1];
+        WEIGHT_CATS.forEach(function(w){ const x = state.nicuCensus[w.id][i]; r.push(x.pts??'', x.uc??'', x.cl??'', x.mv??''); });
+        return r;
+      });
+      const tot = ['الإجمالي'];
+      WEIGHT_CATS.forEach(function(w){ const x = nicuCensusTotalsByWeight(w.id); tot.push(x.pts, x.uc, x.cl, x.mv); });
+      rows.push(tot);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([h].concat(rows)), ('تجميع ' + (d.name||d.id)).slice(0,31));
+      return;
+    }
+    rows = ((state.census[d.id]||{}).days||[]).map(function(x){ return [x.day, x.patients??'', x.uc??'', x.tempCVC??'', x.permCVC??'', x.vent??'']; });
+    const tt = dailyTotals(d.id);
+    rows.push(['الإجمالي', tt.patients, tt.uc, tt.tempCVC, tt.permCVC, tt.vent]);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head].concat(rows)), ('تجميع ' + (d.name||d.id)).slice(0,31));
+  });
 
-  // --- تجميع بيانات PICU ---
-  const picuRows = state.picuCensus.days.map(d=>[d.day, d.patients??'', d.uc??'', d.tempCVC??'', d.permCVC??'', d.vent??'']);
-  const pct = censusTotals('picuCensus');
-  picuRows.push(['الإجمالي', pct.patients, pct.uc, pct.tempCVC, pct.permCVC, pct.vent]);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([censusHead, ...picuRows]), 'تجميع بيانات PICU');
-
-  // --- BSI & CLABSI / UTI & CAUTI / HAP & VAP ---
-  const deviceSheet = (cfg, name)=>{
-    const head = ['القسم','أيام الإقامة',cfg.caseLabel,cfg.dayLabel,cfg.devCaseLabel,'المعدل','DUR %',cfg.ndLabel,'معدل غير المرتبط'];
-    const rows = DEPT_INDEXES.map(i=>{
-      const d = computeDept(i);
-      return [d.name||DEPT_META[i].name, d.patientDays, d[cfg.caseKey], d[cfg.dayKey], d[cfg.devCaseKey],
-              fmt(d[cfg.devRateKey]), fmt(d[cfg.durKey]), d[cfg.ndKey], fmt(d[cfg.ndRateKey])];
+  // BSI / UTI / HAP
+  const deviceSheet = function(cfg, name){
+    const head = ['القسم','أيام الإقامة',cfg.caseLabel,cfg.dayLabel,cfg.devCaseLabel,'معدل '+cfg.devCaseLabel,'DUR %',cfg.ndLabel,'معدل غير المرتبط'];
+    const rows = (state.departments||[]).map(function(d){
+      const x = computeDept(d);
+      return [x.name, x.patientDays, x[cfg.caseKey], x[cfg.dayKey], x[cfg.devCaseKey], fmt(x[cfg.devRateKey]), fmt(x[cfg.durKey]), x[cfg.ndKey], fmt(x[cfg.ndRateKey])];
     });
-    rows.push(['الإجمالي', t.patientDays, t[cfg.caseKey], t[cfg.dayKey], t[cfg.devCaseKey],
-               fmt(t[cfg.devRateKey]), fmt(t[cfg.durKey]), t[cfg.ndKey], fmt(t[cfg.ndRateKey])]);
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...rows]), name);
+    rows.push(['الإجمالي', t.patientDays, t[cfg.caseKey], t[cfg.dayKey], t[cfg.devCaseKey], fmt(t[cfg.devRateKey]), fmt(t[cfg.durKey]), t[cfg.ndKey], fmt(t[cfg.ndRateKey])]);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head].concat(rows)), name);
   };
   deviceSheet(DEVICE_CONFIG.bsi, 'BSI & CLABSI');
   deviceSheet(DEVICE_CONFIG.uti, 'UTI & CAUTI');
   deviceSheet(DEVICE_CONFIG.hap, 'HAP & VAP');
 
-  // --- تجميع بيانات الحضانة (NICU, weight-stratified) ---
-  const nicuHead = ['اليوم'];
-  WEIGHT_CATS.forEach(w=> nicuHead.push(`${w.label} - Pts`, `${w.label} - U/C`, `${w.label} - CL`, `${w.label} - MV`));
-  const nicuRows = Array.from({length:31}, (_,i)=>{
-    const row = [i+1];
-    WEIGHT_CATS.forEach(w=>{
-      const d = state.nicuCensus[w.id][i];
-      row.push(d.pts??'', d.uc??'', d.cl??'', d.mv??'');
+  // سرد الرعايات المركزة (23 عمود)
+  const wardHead = ['م','اسم المستشفى','الجهة التابعة','القسم','اسم المريض','الرقم الطبي','تاريخ الدخول','التشخيص عند الدخول',
+    'الأجهزة الاختراقية','تاريخ تركيب الأجهزة','تاريخ ظهور العدوى','نوع العدوى','الأعراض','تاريخ سحب المزرعة','تاريخ ظهور نتيجة المزرعة',
+    'نوع الميكروب','نمط المقاومة','تاريخ تطبيق احتياطات العزل','نتائج التحاليل','نتيجة الأشعة','تاريخ الأشعة','تاريخ الخروج','الحالة عند الخروج'];
+  const wardRows = [];
+  (state.departments||[]).filter(function(d){ return d.kind!=='weight'; }).forEach(function(d){
+    (state.infectionCases||[]).filter(function(c){ return c.dept===d.id; }).forEach(function(c){
+      wardRows.push([wardRows.length+1, c.hospital||fac, dir, d.name, c.patientName, c.medicalRecord, c.admissionDate, c.diagnosis,
+        c.device, c.deviceInsertDate, c.onsetDate, c.infectionType, c.symptoms, c.cultureDate, c.cultureResultDate,
+        c.organism, c.resistance, c.isolationDate, c.labResults, c.xrayResult, c.xrayDate, c.dischargeDate, c.outcome]);
     });
-    return row;
   });
-  const nicuTotalsRow = ['الإجمالي'];
-  WEIGHT_CATS.forEach(w=>{
-    const t = nicuCensusTotalsByWeight(w.id);
-    nicuTotalsRow.push(t.pts, t.uc, t.cl, t.mv);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([wardHead].concat(wardRows)), 'سرد الرعايات المركزة');
+
+  // سرد الحضانة (26 عمود)
+  const nicuHead = ['م','اسم المستشفى','الجهة التابعة','اسم المريض','الرقم الطبي','تاريخ الدخول','تاريخ الولادة','مكان الولادة','الوزن عند الولادة',
+    'التشخيص عند الدخول','الأجهزة الاختراقية','تاريخ تركيب الأجهزة','تاريخ ظهور العدوى','نوع العدوى','تصنيف العدوى','الأعراض','تاريخ سحب المزرعة',
+    'نوع الميكروب','نمط المقاومة','تاريخ عمل الأشعة','نتيجة الأشعة','تاريخ تطبيق احتياطات العزل','نتائج التحاليل','المضاد الحيوى','تاريخ الخروج','الحالة عند الخروج'];
+  const nicuRows = [];
+  (state.departments||[]).filter(function(d){ return d.kind==='weight'; }).forEach(function(d){
+    (state.infectionCases||[]).filter(function(c){ return c.dept===d.id; }).forEach(function(c){
+      nicuRows.push([nicuRows.length+1, c.hospital||fac, dir, c.patientName, c.medicalRecord, c.admissionDate, c.birthDate, c.birthPlace, c.birthWeight,
+        c.diagnosis, c.device, c.deviceInsertDate, c.onsetDate, c.infectionType, c.haiClass, c.symptoms, c.cultureDate,
+        c.organism, c.resistance, c.xrayDate, c.xrayResult, c.isolationDate, c.labResults, c.antibiotic, c.dischargeDate, c.outcome]);
+    });
   });
-  nicuRows.push(nicuTotalsRow);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([nicuHead, ...nicuRows]), 'تجميع بيانات الحضانة');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([nicuHead].concat(nicuRows)), 'سرد الحضانة');
 
-  // --- تجميع بيانات العمليات (كل الأنواع) ---
-  const opHead = ['اليوم', ...OP_TYPES.map(t=>t.label)];
-  const opRows = Array.from({length:31}, (_,i)=>[i+1, ...OP_TYPES.map(t=> state.surgeryCensus[t.id].days[i]??'')]);
-  opRows.push(['الإجمالي', ...OP_TYPES.map(t=> surgeryTypeTotals(t.id).operations)]);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([opHead, ...opRows]), 'تجميع بيانات العمليات');
-
-  // --- SSI incidence (بالتفصيل حسب نوع العملية) ---
-  const ssiHead = ['نوع العملية','عدد العمليات','عدد حالات SSI','المعدل لكل 100 عملية'];
-  const ssiRows = OP_TYPES.map(t=>{
-    const tt = surgeryTypeTotals(t.id);
-    return [t.label, tt.operations, tt.ssiCases, fmt(tt.rate)];
+  // سرد العمليات (24 عمود)
+  const ssiHead = ['م','اسم المستشفى','الجهة التابعة','اسم المريض','الرقم الطبي','السن','تاريخ الدخول','التشخيص عند الدخول','نوع العملية',
+    'تاريخ إجراء العملية','تاريخ ظهور العدوى','تاريخ سحب المزرعة','الميكروب','نمط المقاومة','تصنيف عدوى موضع القطع الجراحي','الطبيب الجراح',
+    'الجراح المساعد','رقم غرفة العمليات','الأعراض','عوامل الخطورة للمريض','المضاد الحيوى الوقائي','المضاد الحيوى بعد العملية','تاريخ الخروج','الحالة عند الخروج'];
+  const ssiRows = (state.ssiCases||[]).map(function(c,i){
+    return [i+1, c.hospital||fac, dir, c.patientName, c.fileNumber, c.age, c.admissionDate, c.diagnosis, c.opType,
+      c.surgeryDate, c.onsetDate, c.cultureDate, c.organism, c.resistance, c.classification, c.surgeon,
+      c.surgeonAssistant, c.orRoom, c.symptoms, c.riskFactors, c.prophylaxis, c.postopAbx, c.dischargeDate, c.outcome];
   });
-  ssiRows.push(['الإجمالي', ssi.operations, ssi.cases, fmt(ssi.rate)]);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([ssiHead, ...ssiRows]), 'SSI incidence');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([ssiHead].concat(ssiRows)), 'سرد العمليات');
 
-  // --- سرد حالات العدوى (ICU + NICU) ---
-  CASE_DEPTS.map(d=>d.id).forEach(dept=>{
-    const cases = state.infectionCases.filter(c=>c.dept===dept);
-    const head = ['اسم المريض','الرقم الطبي','السن','تاريخ الدخول','تاريخ الخروج','التشخيص','الأعراض','الجهاز','تاريخ تركيب الجهاز','نوع العدوى','تاريخ ظهور العدوى','الميكروب','نمط المقاومة','نوع العينة','الحالة عند الخروج','ملاحظات','أُضيفت بواسطة','تاريخ الإضافة'];
-    const rows = cases.map(c=>[c.patientName,c.medicalRecord,c.patientAge,c.admissionDate,c.dischargeDate,c.diagnosis,c.symptoms,c.device,c.deviceInsertDate,c.infectionType,c.onsetDate,c.organism,c.resistance,c.sampleType,c.outcome,c.notes||'',c.createdBy||'',c.createdAt? new Date(c.createdAt).toLocaleString('ar-EG') : '']);
-    const sheetName = dept==='icu' ? 'أقسام الرعايات المركزة' : dept==='nicu' ? 'الرعاية المركزة لحديثى الولادة' : 'PICU - حالات العدوى';
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...rows]), sheetName);
+  // SSI incidence
+  const ssiIncHead = ['نوع العملية','عدد العمليات التي تمت متابعتها','عدد العمليات المُجراة (للمقارنة)','عدد حالات SSI','المعدل لكل 100 متابَعة','لو قسمنا على المُجراة'];
+  const ssiIncRows = OP_TYPES.map(function(x){
+    const tt = surgeryTypeTotals(x.id);
+    return [x.label, tt.followedUp===null?'':tt.followedUp, tt.operations, tt.ssiCases, tt.rateFollowed===null?'':fmt(tt.rateFollowed), fmt(tt.ratePerformed)];
   });
+  ssiIncRows.push(['الإجمالي', ssi.followedUp===null?'':ssi.followedUp, ssi.operations, ssi.cases, ssi.rate===null?'':fmt(ssi.rate), fmt(ssi.ratePerformed)]);
+  ssiIncRows.push([]);
+  ssiIncRows.push(['نوع SSI: سطحي', cls.superficial, 'عميق', cls.deep, 'عضو/فراغ', cls.organ]);
+  ssiIncRows.push([]);
+  ssiIncRows.push(['مسئول الترصد','','رئيس فريق مكافحة العدوى','','مدير المستشفى','']);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([ssiIncHead].concat(ssiIncRows)), 'SSI incidence');
 
-  // --- سرد حالات SSI بالاسم ---
-  const ssiListHead = ['اسم المريض','رقم الملف','تاريخ العملية','نوع العملية','اسم الجراح','الميكروب','نمط المقاومة','تصنيف SSI','ملاحظات','أُضيفت بواسطة','تاريخ الإضافة'];
-  const ssiListRows = state.ssiCases.map(c=>[c.patientName,c.fileNumber,c.surgeryDate,c.opType,c.surgeon,c.organism,c.resistance,c.classification,c.notes||'',c.createdBy||'',c.createdAt? new Date(c.createdAt).toLocaleString('ar-EG') : '']);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([ssiListHead, ...ssiListRows]), 'سرد حالات SSI');
+  // الترصد المعملي + استمارة 8 و9
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([LAB_HEAD].concat(labRowsForExport())), 'الترصد المعملي');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(form8Rows()), 'مرفق 8');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(form9Rows()), 'مرفق 9');
 
-  // --- متابعة المضادات الحيوية (كل الأقسام جنب بعض) ---
+  // متابعة المضادات الحيوية
   const abxHead = ['اليوم'];
-  ABX_DEPTS.forEach(d=> abxHead.push(`${d.label} - المرضى`, `${d.label} - الوصفات`, `${d.label} - مج1`, `${d.label} - مج2`, `${d.label} - مج3`));
-  const abxRows = Array.from({length:31}, (_,i)=>{
+  ABX_DEPTS.forEach(function(d){ abxHead.push(d.label+' - المرضى', d.label+' - الوصفات', d.label+' - Access', d.label+' - Watch', d.label+' - Reserve'); });
+  const abxRows = Array.from({length:31}, function(_,i){
     const row = [i+1];
-    ABX_DEPTS.forEach(d=>{
-      const day = state.abxCensus[d.id][i];
-      row.push(day.patients??'', day.prescriptions??'', day.group1??'', day.group2??'', day.group3??'');
-    });
+    ABX_DEPTS.forEach(function(d){ const day = state.abxCensus[d.id][i]; row.push(day.patients??'', day.prescriptions??'', day.group1??'', day.group2??'', day.group3??''); });
     return row;
   });
-  const abxTotalsRow = ['الإجمالي'];
-  ABX_DEPTS.forEach(d=>{
-    const t = abxTotals(d.id);
-    abxTotalsRow.push(t.patients, t.prescriptions, t.group1, t.group2, t.group3);
-  });
-  abxRows.push(abxTotalsRow);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([abxHead, ...abxRows]), 'متابعة المضادات الحيوية');
+  const abxTot = ['الإجمالي'];
+  ABX_DEPTS.forEach(function(d){ const x = abxTotals(d.id); abxTot.push(x.patients, x.prescriptions, x.group1, x.group2, x.group3); });
+  abxRows.push(abxTot);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([abxHead].concat(abxRows)), 'متابعة المضادات الحيوية');
 
-  // --- الترصد المعملي ---
-  const labHead = ['اسم المريض','الرقم الطبي','السن','القسم','تاريخ الدخول','تاريخ الخروج','التشخيص','الأعراض','تاريخ تركيب الجهاز','تاريخ سحب المزرعة','Gram','Genus','Species','نمط المقاومة','نوع العينة','مزرعة سابقة خلال 14 يوم','الأجهزة','عوامل الخطر','ملاحظات','أُضيفت بواسطة'];
-  const labRows = state.labCases.map(c=>[c.patientName,c.medicalRecord,c.patientAge,c.dept,c.admissionDate,c.dischargeDate,c.diagnosis,c.symptoms,c.deviceInsertDate,c.cultureDate,c.gram,c.genus,c.species,c.resistance,c.sampleType,c.priorCulture14d,c.devices,c.riskFactors,c.notes||'',c.createdBy||'']);
-  const labSum = labSurvSummary();
-  labRows.push([]);
-  labRows.push(['ملخص تلقائي']);
-  labRows.push(['إجمالي المزارع الإيجابية', labSum.total]);
-  labRows.push(['إجمالي العينات المقاومة', labSum.totalResistant]);
-  labRows.push(['معدل الميكروبات المقاومة /1000 يوم إقامة', fmt(labSum.resistantRate)]);
-  labRows.push(['MDR', labSum.mdr, 'XDR', labSum.xdr, 'PDR', labSum.pdr, 'CRE', labSum.cre, 'ESBL', labSum.esbl, 'MRSA', labSum.mrsa, 'VRE', labSum.vre, 'VRSA', labSum.vrsa]);
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([labHead, ...labRows]), 'الترصد المعملي');
-
-  const fname = `HAI_${(state.facility.name||'المنشأة').replace(/[^\u0600-\u06FFa-zA-Z0-9]/g,'_')}_${period}.xlsx`;
+  const fname = 'HAI_' + ((fac||'المنشأة').replace(/[^\u0600-\u06FFa-zA-Z0-9]/g,'_')) + '_' + period + '.xlsx';
   XLSX.writeFile(wb, fname);
   showToast('تم تنزيل ملف Excel');
   } finally {
@@ -2219,9 +2615,7 @@ document.addEventListener('hai-install-gone', syncInstallUI);
 function renderAll(){
   renderNav(); renderHead();
   if(currentPage==='dashboard') viewDashboard();
-  else if(currentPage==='census') viewCensus('census');
-  else if(currentPage==='picuCensus') viewCensus('picuCensus');
-  else if(currentPage==='nicuCensus') viewNicuCensus();
+  else if(currentPage==='census') viewCensus();
   else if(currentPage==='bsi') viewDevice('bsi');
   else if(currentPage==='uti') viewDevice('uti');
   else if(currentPage==='hap') viewDevice('hap');
