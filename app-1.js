@@ -931,7 +931,7 @@ function renderNav(){
   const nav = document.getElementById('nav');
   const visible = PAGES.filter(function(p){
     if(p.adminOnly && !isAdminUser) return false;
-    if(p.govOnly && !(isGovUser || isAdminUser)) return false;
+    if(p.govOnly && !isGovUser) return false;
     if(isGovUser && !targetUid && p.id !== 'directorate') return false;
     return true;
   });
