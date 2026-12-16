@@ -629,6 +629,9 @@ async function archiveCurrentMonth(){
     const id = closedAt.toISOString().replace(/[:.]/g,'-');
     const t = computeTotals(); const ssi = ssiRate(); const nicu = nicuCensusTotals(); const hw = abxHospitalWide(); const lab = labSurvSummary();
     const record = {
+      kind: 'month-close',
+      facilityId: targetUid,
+      govId: writeGovId(),
       closedAt: closedAt.toISOString(),
       period: state.facility.period || '',
       facilityName: state.facility.name || '',
