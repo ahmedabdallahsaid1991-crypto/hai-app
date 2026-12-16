@@ -291,6 +291,8 @@ function importNovember(){
     '- سرد العمليات: صفر' + String.fromCharCode(10) +
     'بيانات المنشأة هتتغير لفترة «نوفمبر 2026». متأكد؟';
   if(!confirm(msg)) return;
+  var importStamp = new Date().toISOString();
+  var importFile = 'معدلات_العدوى_شهر_نوفمبر_مستشفى_الحمام_المركزى.xlsx';
   var f = NOV_IMPORT.facility;
   state.facility.name = f.name;
   state.facility.governorate = f.governorate;
@@ -304,11 +306,13 @@ function importNovember(){
       d.cvcDaysOverride = NOV_IMPORT.icuMonthly.cvcDays;
       d.ucDaysOverride = NOV_IMPORT.icuMonthly.ucDays;
       d.ventDaysOverride = NOV_IMPORT.icuMonthly.ventDays;
+      d.src = 'import'; d.srcFile = importFile; d.srcAt = importStamp;
     }
   });
   Object.keys(NOV_IMPORT.surgeryMonthly).forEach(function(k){
     if(!state.surgeryCensus[k]) state.surgeryCensus[k] = { days:[], followedUp:null, opsOverride:null };
     state.surgeryCensus[k].opsOverride = NOV_IMPORT.surgeryMonthly[k];
+    state.surgeryCensus[k].src = 'import'; state.surgeryCensus[k].srcFile = importFile; state.surgeryCensus[k].srcAt = importStamp;
   });
   var added = 0;
   NOV_IMPORT.cases.forEach(function(c){
@@ -317,12 +321,14 @@ function importNovember(){
     var rec = emptyInfectionCase(c.dept);
     Object.keys(c).forEach(function(k){ rec[k] = c[k]; });
     rec.createdBy = 'استيراد ملف الوزارة';
+    rec.source = 'import'; rec.sourceFile = importFile; rec.importedAt = importStamp;
     state.infectionCases.push(rec);
     added++;
   });
   NOV_IMPORT.ssiCases.forEach(function(c){
     var rec = emptySsiCase();
     Object.keys(c).forEach(function(k){ rec[k] = c[k]; });
+    rec.source = 'import'; rec.sourceFile = importFile; rec.importedAt = importStamp;
     state.ssiCases.push(rec);
   });
   queueSave();
@@ -615,6 +621,122 @@ function exportToExcel(customState){
   } finally {
     state = original;
   }
+}
+
+/* ============================================================
+   وضع العرض التجريبي (محاكاة)
+   البيانات دي في مسار منفصل تمامًا: hospitals/{facilityId}/demo
+   مفيش أي حساب رسمي ولا تصدير للوزارة ولا أرشيف بيقرا من هنا.
+   ============================================================ */
+let demoCases = [];
+let unsubscribeDemo = null;
+let demoLoaded = false;
+let demoPersisted = {};
+
+function initDemo(){
+  if(!ensureDb() || !targetUid) return;
+  if(unsubscribeDemo){ unsubscribeDemo(); unsubscribeDemo=null; }
+  demoCases = []; demoPersisted = {}; demoLoaded = false;
+  const { collection, onSnapshot } = window.__firestoreFns;
+  unsubscribeDemo = onSnapshot(collection(db,'hospitals',targetUid,'demo'), function(snap){
+    const out = []; const seen = {};
+    snap.forEach(function(d){
+      const v = d.data();
+      const rec = {};
+      Object.keys(v).forEach(function(k){ if(k==='facilityId'||k==='govId'||k==='savedAt') return; rec[k]=v[k]; });
+      if(!rec.id) rec.id = d.id;
+      seen[d.id] = JSON.stringify(rec);
+      out.push(rec);
+    });
+    demoCases = out; demoPersisted = seen; demoLoaded = true;
+    if(currentPage==='demo') renderAll();
+  }, function(){ demoLoaded = true; });
+}
+
+async function syncDemoCases(){
+  if(!ensureDb() || !targetUid || !demoLoaded || !canWrite()) return;
+  const { doc, setDoc, deleteDoc } = window.__firestoreFns;
+  const keep = {}; const jobs = [];
+  demoCases.forEach(function(rec){
+    const id = rec && rec.id; if(!id) return;
+    const sig = JSON.stringify(rec); keep[id] = sig;
+    if(demoPersisted[id] === sig) return;
+    const payload = Object.assign({}, rec, { facilityId: targetUid, govId: writeGovId(), savedAt: new Date().toISOString() });
+    jobs.push(setDoc(doc(db,'hospitals',targetUid,'demo',id), payload));
+  });
+  Object.keys(demoPersisted).forEach(function(id){ if(!(id in keep)) jobs.push(deleteDoc(doc(db,'hospitals',targetUid,'demo',id))); });
+  if(!jobs.length) return;
+  try{ await Promise.all(jobs); demoPersisted = keep; }catch(e){ showToast('تعذّر حفظ بيانات العرض التجريبي'); }
+}
+
+function viewDemo(){
+  if(isGovUser){ currentPage = 'directorate'; renderAll(); return; }
+  if(!unsubscribeDemo) initDemo();
+  const deps = state.departments || [];
+  const rows = demoCases.map(function(c){
+    return `<tr>
+      <td>${c.patientName||'—'}</td>
+      <td>${(deptById(c.dept)||{}).name||'—'}</td>
+      <td>${c.onsetDate||'—'}</td>
+      <td>${c.infectionType||'—'}</td>
+      <td>${c.organism||'—'}</td>
+      <td><button class="btn danger small" data-demodel="${c.id}">حذف</button></td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('view').innerHTML = `
+    <div class="card section" style="border-color:#b3261e;">
+      <h2 style="color:#b3261e;">🧪 عرض تجريبي (محاكاة) — بيانات غير حقيقية</h2>
+      <div class="note">البيانات هنا متخزنة في مسار منفصل (demo) ومفيش أي حساب رسمي بيقراها: لوحة المتابعة، المعدلات، حزمة الوزارة، ملف المؤشرات، والأرشيف — كلهم بيقروا السجلات الحقيقية بس. القواعد على السيرفر بترفض أي سجل ديمو على المسار الحقيقي.</div>
+      <div class="row3" style="margin-top:10px;">
+        <div class="field"><label>القسم</label><select id="dmDept">${deps.map(function(x){ return `<option value="${x.id}">${x.name||'بدون اسم'}</option>`; }).join('')}</select></div>
+        <div class="field"><label>اسم تجريبي</label><input type="text" id="dmName" placeholder="مريض تجريبي"></div>
+        <div class="field"><label>تاريخ ظهور العدوى</label><input type="date" id="dmOnset"></div>
+        <div class="field"><label>نوع العدوى</label><select id="dmType">${selectOptions(INFECTION_TYPES,'')}</select></div>
+        <div class="field"><label>الميكروب</label><select id="dmOrg">${selectOptions(ORGANISMS,'')}</select></div>
+      </div>
+      <button class="btn" id="btnDemoAdd">➕ إضافة حالة تجريبية</button>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="btn ghost" id="btnDemoPrint">🖨️ طباعة البيان (محاكاة)</button>
+        <button class="btn ghost" id="btnDemoExport">⬇️ البيان Excel (محاكاة)</button>
+      </div>
+    </div>
+    <div class="card section">
+      <h2>حالات العرض التجريبي <span class="tag">${demoCases.length}</span></h2>
+      <div style="overflow:auto;">
+      <table>
+        <thead><tr><th>الاسم (تجريبي)</th><th>القسم</th><th>تاريخ الظهور</th><th>نوع العدوى</th><th>الميكروب</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" style="color:var(--muted);">مفيش حالات تجريبية</td></tr>'}</tbody>
+      </table>
+      </div>
+    </div>`;
+
+  const add = document.getElementById('btnDemoAdd');
+  if(add) add.addEventListener('click', function(){
+    const g = function(id){ const el = document.getElementById(id); return el ? el.value : ''; };
+    const rec = emptyInfectionCase(g('dmDept'));
+    rec.patientName = g('dmName') || 'مريض تجريبي';
+    rec.onsetDate = g('dmOnset');
+    rec.infectionType = g('dmType');
+    rec.organism = g('dmOrg');
+    rec.source = 'demo';
+    demoCases.push(rec);
+    syncDemoCases().then(function(){ viewDemo(); });
+  });
+  document.getElementById('view').querySelectorAll('button[data-demodel]').forEach(function(b){
+    b.addEventListener('click', function(){
+      demoCases = demoCases.filter(function(c){ return c.id !== b.dataset.demodel; });
+      syncDemoCases().then(function(){ viewDemo(); });
+    });
+  });
+  const bp = document.getElementById('btnDemoPrint');
+  if(bp) bp.addEventListener('click', function(){
+    printCaseListing({ rows: demoCases.map(listingRowFor), dept: 'all', sim: true });
+  });
+  const be = document.getElementById('btnDemoExport');
+  if(be) be.addEventListener('click', function(){
+    exportCaseListing({ rows: demoCases.map(listingRowFor), dept: 'all', sim: true });
+  });
 }
 
 /* ============================================================
@@ -1070,6 +1192,7 @@ function renderAll(){
   else if(currentPage==='caseLog') viewCaseLog();
   else if(currentPage==='abx') viewAbx();
   else if(currentPage==='labSurv') viewLabSurv();
+  else if(currentPage==='demo') viewDemo();
   else if(currentPage==='archive') viewArchive();
   else if(currentPage==='admin') viewAdmin();
   else if(currentPage==='settings') viewSettings();

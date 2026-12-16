@@ -177,7 +177,7 @@ function emptyInfectionCase(dept){
     cultureDate:'', cultureResultDate:'', isolationDate:'', labResults:'', xrayResult:'', xrayDate:'',
     organism:'', resistance:'', mechanisms:[], sampleType:'', outcome:'', notes:'',
     birthDate:'', birthPlace:'', birthWeight:'', haiClass:'', antibiotic:'',
-    linkedLabCaseId:null, createdBy:'', createdAt:'' };
+    linkedLabCaseId:null, createdBy:'', createdAt:'', source:'real', sourceFile:'', importedAt:'' };
 }
 function emptySsiCase(){
   return { id: 's'+Date.now()+Math.random().toString(36).slice(2,6),
@@ -186,7 +186,7 @@ function emptySsiCase(){
     diagnosis:'', opType:'', surgeon:'', surgeonAssistant:'', orRoom:'',
     symptoms:'', riskFactors:'', prophylaxis:'', postopAbx:'',
     organism:'', resistance:'', mechanisms:[], classification:'', outcome:'', notes:'',
-    linkedLabCaseId:null, createdBy:'', createdAt:'' };
+    linkedLabCaseId:null, createdBy:'', createdAt:'', source:'real', sourceFile:'', importedAt:'' };
 }
 
 function emptyLabCase(){
@@ -196,7 +196,7 @@ function emptyLabCase(){
     cultureDate:'', lab:'', gram:'', genus:'', species:'', resistance:'', mechanisms:[], sampleType:'',
     abxS:[], abxI:[], abxR:[], priorCulture14d:'', priorCultureDate:'', devices:'', riskFactors:'',
     outcome:'', continuePrev:false, notes:'', linkedInfectionCaseId:null, linkedSsiCaseId:null,
-    createdBy:'', createdAt:'' };
+    createdBy:'', createdAt:'', source:'real', sourceFile:'', importedAt:'' };
 }
 
 function deptIdByName(name){
@@ -514,6 +514,9 @@ function initFirebase(){
     const status = document.getElementById('saveStatus');
     if(status) status.textContent = 'تعذّر تحميل سجلات المرضى';
   });
+
+  // 3) مسار العرض التجريبي (منفصل تمامًا عن السجلات الرسمية)
+  if(!isGovUser) initDemo();
 }
 
 /* ترحيل مرة واحدة: السجلات اللي كانت جوه المستند الأساسي بتتنقل للمجموعة الفرعية */
@@ -553,6 +556,8 @@ function startCasesMigration(loaded){
 function switchTargetHospital(fid, readOnly){
   targetUid = fid;
   readOnlyView = !!readOnly;
+  if(unsubscribeDemo){ unsubscribeDemo(); unsubscribeDemo=null; }
+  demoCases = []; demoPersisted = {}; demoLoaded = false;
   initFirebase();
 }
 
@@ -920,6 +925,7 @@ const PAGES = [
   {id:'caseLog',   icon:'🧫', label:'سرد حالات العدوى', desc:'بيانات كل حالة عدوى بالاسم، بحقول نموذج القسم (رعاية / حضانة)'},
   {id:'labSurv',   icon:'🧪', label:'الترصد المعملي', desc:'سرد نتائج المزارع والحساسية للمضادات + استمارة 8 و9'},
   {id:'abx',       icon:'💊', label:'متابعة المضادات الحيوية', desc:'سجل يومي لاستخدام المضادات الحيوية حسب القسم'},
+  {id:'demo',      icon:'🧪', label:'عرض تجريبي (محاكاة)', desc:'بيانات تجريبية في مسار منفصل — مش بتدخل أي رقم رسمي ولا تصدير للوزارة'},
   {id:'archive',   icon:'🗄️', label:'الأرشيف الشهري', desc:'سجل ثابت لكل الشهور المقفولة — للاطلاع والتنزيل فقط'},
   {id:'admin',     icon:'🛡️', label:'لوحة المشرف', desc:'الموافقة على الحسابات وضبط المحافظة والاطلاع على بيانات أي منشأة', adminOnly:true},
   {id:'settings',  icon:'⚙️', label:'بيانات المنشأة والتعريفات', desc:'بيانات الغلاف، الأقسام، التعريفات، ودليل المعادلات'},
@@ -933,6 +939,7 @@ function renderNav(){
     if(p.adminOnly && !isAdminUser) return false;
     if(p.govOnly && !isGovUser) return false;
     if(isGovUser && !targetUid && p.id !== 'directorate') return false;
+    if(isGovUser && p.id === 'demo') return false;
     return true;
   });
   nav.innerHTML = visible.map(p=>`
@@ -1535,6 +1542,194 @@ function selectOptions(list, current){
 let currentCaseDept = null;
 let editingCaseId = null;
 
+/* ============================================================
+   البيان (Line listing) — طباعة A4 وتصدير Excel مستقل
+   نفس أعمدة نموذج سرد الحالات، ومصدره نفس السجلات (مفيش حساب تاني).
+   ============================================================ */
+let listingDeptFilter = 'all';
+
+function listingCols(){
+  return [
+    {k:'patientName',    h:'اسم المريض'},
+    {k:'medicalRecord',  h:'الرقم الطبي'},
+    {k:'patientAge',     h:'السن'},
+    {k:'gender',         h:'الجنس'},
+    {k:'deptName',       h:'القسم'},
+    {k:'admissionDate',  h:'تاريخ الدخول'},
+    {k:'dischargeDate',  h:'تاريخ الخروج'},
+    {k:'diagnosis',      h:'التشخيص عند الدخول'},
+    {k:'devices',        h:'الأجهزة الاختراقية'},
+    {k:'deviceInsertDate', h:'تاريخ تركيب الجهاز'},
+    {k:'onsetDate',      h:'تاريخ ظهور العدوى'},
+    {k:'calDay',         h:'اليوم التقويمي'},
+    {k:'haiClass',       h:'التصنيف'},
+    {k:'infectionType',  h:'نوع العدوى'},
+    {k:'organism',       h:'الميكروب'},
+    {k:'resistance',     h:'المقاومة'},
+    {k:'mechanisms',     h:'آلية المقاومة'},
+    {k:'sampleType',     h:'نوع العينة'},
+    {k:'cultureDate',    h:'تاريخ سحب المزرعة'},
+    {k:'cultureResultDate', h:'تاريخ النتيجة'},
+    {k:'isolationDate',  h:'تاريخ العزل'},
+    {k:'outcome',        h:'الحالة عند الخروج'},
+    {k:'notes',          h:'ملاحظات'}
+  ];
+}
+
+function listingRowFor(c){
+  const day = calendarDay(c.admissionDate, c.onsetDate);
+  const cl = classifyHAI(day, 3);
+  const dev = (c.devicesList && c.devicesList.length) ? c.devicesList.join('، ') : (c.device||'');
+  return {
+    patientName: c.patientName || '',
+    medicalRecord: c.medicalRecord || '',
+    patientAge: c.patientAge || '',
+    gender: c.gender || '',
+    deptName: (deptById(c.dept)||{}).name || '',
+    admissionDate: c.admissionDate || '',
+    dischargeDate: c.dischargeDate || '',
+    diagnosis: c.diagnosis || '',
+    devices: dev,
+    deviceInsertDate: c.deviceInsertDate || '',
+    onsetDate: c.onsetDate || '',
+    calDay: (day===null ? '' : day),
+    haiClass: cl.text || '',
+    infectionType: c.infectionType || '',
+    organism: c.organism || '',
+    resistance: c.resistance || '',
+    mechanisms: (c.mechanisms||[]).join('، '),
+    sampleType: c.sampleType || '',
+    cultureDate: c.cultureDate || '',
+    cultureResultDate: c.cultureResultDate || '',
+    isolationDate: c.isolationDate || '',
+    outcome: c.outcome || '',
+    notes: c.notes || ''
+  };
+}
+
+/* سجلات البيان: نفس مصفوفة الحالات الرسمية — الديمو مش بيدخل هنا أبدًا */
+function caseListingRows(deptFilter){
+  const f = deptFilter || 'all';
+  return (state.infectionCases||[])
+    .filter(function(c){ return f==='all' || c.dept===f; })
+    .map(listingRowFor);
+}
+
+function listingTitleParts(deptFilter){
+  const f = deptFilter || 'all';
+  const dep = f==='all' ? 'كل الأقسام' : ((deptById(f)||{}).name || f);
+  return {
+    facility: (state.facility && state.facility.name) || '',
+    directorate: (state.facility && state.facility.directorate) || '',
+    governorate: (state.facility && state.facility.governorate) || '',
+    period: (state.facility && state.facility.period) || '',
+    dept: dep
+  };
+}
+
+function buildCaseListingHTML(opts){
+  const o = opts || {};
+  const rows = o.rows || [];
+  const t = listingTitleParts(o.dept);
+  const cols = listingCols();
+  const perPage = o.perPage || 14;
+  const pages = [];
+  for(let i=0;i<rows.length;i+=perPage) pages.push(rows.slice(i, i+perPage));
+  if(!pages.length) pages.push([]);
+  const sim = !!o.sim;
+  const stamp = new Date().toLocaleString('ar-EG', {hour:'2-digit',minute:'2-digit', day:'2-digit', month:'2-digit', year:'numeric'});
+
+  const head = `
+    <div class="mh">
+      <div class="mh-l1">جمهورية مصر العربية — وزارة الصحة والسكان</div>
+      <div class="mh-l2">الإدارة العامة لمكافحة العدوى</div>
+      <div class="mh-l3">${t.directorate || '—'}</div>
+      <div class="mh-l4">${t.facility || '—'}</div>
+    </div>
+    <div class="doc-title">بيان حالات العدوى المكتسبة من الرعاية الصحية (Line listing)</div>
+    <div class="doc-meta">
+      <span>الفترة: <b>${t.period || '—'}</b></span>
+      <span>القسم: <b>${t.dept}</b></span>
+      <span>عدد الحالات: <b>${rows.length}</b></span>
+      <span>تاريخ الطباعة: <b>${stamp}</b></span>
+    </div>
+    ${sim ? '<div class="sim">محاكاة — بيانات غير حقيقية</div>' : ''}`;
+
+  const tableHead = '<thead><tr>' + cols.map(function(c){ return '<th>'+c.h+'</th>'; }).join('') + '</tr></thead>';
+
+  const body = pages.map(function(chunk, idx){
+    const trs = chunk.map(function(r){
+      return '<tr>' + cols.map(function(c){ return '<td>'+ (r[c.k] === '' || r[c.k] === null || r[c.k] === undefined ? '—' : String(r[c.k])) +'</td>'; }).join('') + '</tr>';
+    }).join('');
+    return `
+    <div class="page">
+      ${head}
+      <table>${tableHead}<tbody>${trs || '<tr><td colspan="'+cols.length+'" class="empty">لا توجد حالات في هذا النطاق</td></tr>'}</tbody></table>
+      <div class="pfoot">
+        <span>${t.facility || ''} — ${t.period || ''}</span>
+        <span>صفحة ${idx+1} من ${pages.length}</span>
+      </div>
+      ${sim ? '<div class="sim sim-foot">محاكاة — بيانات غير حقيقية</div>' : ''}
+    </div>`;
+  }).join('');
+
+  return `<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<title>بيان حالات العدوى — ${t.facility || ''} — ${t.period || ''}</title>
+<style>
+  @page { size: A4 landscape; margin: 8mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Cairo", "Segoe UI", Tahoma, Arial, sans-serif; margin:0; color:#1b1b1b; }
+  .page { page-break-after: always; padding: 0; display:flex; flex-direction:column; min-height:188mm; }
+  .page:last-child { page-break-after: auto; }
+  .mh { text-align:center; border-bottom:2px solid #1F4E5F; padding-bottom:4px; margin-bottom:6px; }
+  .mh-l1 { font-size:11px; font-weight:700; }
+  .mh-l2 { font-size:10px; }
+  .mh-l3 { font-size:10px; }
+  .mh-l4 { font-size:12px; font-weight:800; color:#1F4E5F; }
+  .doc-title { text-align:center; font-size:12px; font-weight:800; margin:4px 0; }
+  .doc-meta { display:flex; justify-content:space-between; font-size:9px; margin-bottom:4px; }
+  table { width:100%; border-collapse:collapse; font-size:7.5px; }
+  th, td { border:1px solid #999; padding:2px 3px; text-align:right; vertical-align:top; }
+  th { background:#e8eef0; font-size:7.5px; }
+  td.empty { text-align:center; padding:10px; color:#777; }
+  .pfoot { display:flex; justify-content:space-between; font-size:8px; margin-top:auto; padding-top:3px; border-top:1px solid #ccc; }
+  .sim { text-align:center; font-size:13px; font-weight:800; color:#b3261e; border:2px dashed #b3261e; padding:4px; margin:4px 0; }
+  .sim-foot { font-size:9px; margin-top:4px; }
+  @media screen { body { background:#f2f2f2; } .page { background:#fff; width:297mm; min-height:200mm; margin:8mm auto; padding:8mm; box-shadow:0 0 6px rgba(0,0,0,.2); } }
+</style></head><body>${body}</body></html>`;
+}
+
+function printCaseListing(opts){
+  const o = opts || {};
+  const dept = o.dept || listingDeptFilter || 'all';
+  const rows = o.rows || caseListingRows(dept);
+  const html = buildCaseListingHTML({ rows: rows, dept: dept, sim: !!o.sim, perPage: 14 });
+  const w = window.open('', '_blank');
+  if(!w){ showToast('المتصفح منع فتح نافذة الطباعة — اسمح بالنوافذ المنبثقة'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+  w.focus();
+  setTimeout(function(){ try{ w.print(); }catch(e){ /* المستخدم يقدر يطبع من النافذة */ } }, 500);
+}
+
+function exportCaseListing(opts){
+  const o = opts || {};
+  const dept = o.dept || listingDeptFilter || 'all';
+  const rows = o.rows || caseListingRows(dept);
+  const cols = listingCols();
+  const t = listingTitleParts(dept);
+  const aoa = (o.sim ? [['محاكاة — بيانات غير حقيقية (مش بيانات المنشأة)']] : []).concat([cols.map(function(c){ return c.h; })]).concat(rows.map(function(r){
+    return cols.map(function(c){ return (r[c.k] === undefined || r[c.k] === null) ? '' : r[c.k]; });
+  }));
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = cols.map(function(c){ return { wch: Math.max(10, c.h.length + 2) }; });
+  XLSX.utils.book_append_sheet(wb, ws, o.sim ? 'البيان (محاكاة)' : 'البيان');
+  const name = 'بيان_حالات_العدوى_' + ((t.facility||'المنشأة').replace(/[^\u0600-\u06FFa-zA-Z0-9]/g,'_')) + '_' + (t.period||'').replace(/[^\u0600-\u06FFa-zA-Z0-9]/g,'_') + '.xlsx';
+  XLSX.writeFile(wb, name);
+  showToast('تم تنزيل البيان');
+}
+
 function viewCaseLog(){
   const deps = state.departments || [];
   if(!deps.length){ document.getElementById('view').innerHTML = '<div class="card section"><h2>مفيش أقسام</h2><div class="note">أضف الأقسام من «بيانات المنشأة والتعريفات».</div></div>'; return; }
@@ -1554,7 +1749,7 @@ function viewCaseLog(){
     const day = calendarDay(c.admissionDate, c.onsetDate);
     const cl = classifyHAI(day, 3);
     return `<tr>
-      <td>${c.patientName||'—'}</td>
+      <td>${c.source==='import' ? '<span class="tag" title="من ملف: '+(c.sourceFile||'')+'">مستورد</span> ' : ''}${c.patientName||'—'}</td>
       <td>${c.medicalRecord||'—'}</td>
       <td>${c.admissionDate||'—'}</td>
       <td>${c.onsetDate||'—'}</td>
@@ -1575,6 +1770,18 @@ function viewCaseLog(){
     <div class="card section">
       <h2>القسم</h2>
       <div style="margin-bottom:6px;">${tabs}</div>
+      <div class="row2" style="margin-top:8px; align-items:end;">
+        <div class="field"><label>نطاق البيان (للطباعة والتصدير)</label>
+          <select id="lstDept">
+            <option value="all" ${listingDeptFilter==='all'?'selected':''}>كل الأقسام</option>
+            ${deps.map(function(x){ return `<option value="${x.id}" ${listingDeptFilter===x.id?'selected':''}>${x.name||'بدون اسم'}</option>`; }).join('')}
+          </select>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn" id="btnPrintListing">🖨️ طباعة البيان</button>
+          <button class="btn ghost" id="btnExportListing">⬇️ البيان Excel</button>
+        </div>
+      </div>
       <div class="note">سرد حالات العدوى بالاسم. الأعداد في شاشات BSI/UTI/HAP بتتحسب من هنا: يوم الدخول = يوم 1، والعدوى تُحتسب مكتسبة من المستشفى من اليوم الثالث فأكثر.</div>
     </div>
     <div class="card section">
@@ -1636,6 +1843,12 @@ function viewCaseLog(){
   document.getElementById('view').querySelectorAll('button[data-dept]').forEach(function(b){
     b.addEventListener('click', function(){ currentCaseDept = b.dataset.dept; editingCaseId = null; viewCaseLog(); });
   });
+  var lstSel = document.getElementById('lstDept');
+  if(lstSel) lstSel.addEventListener('change', function(){ listingDeptFilter = lstSel.value; });
+  var bpl = document.getElementById('btnPrintListing');
+  if(bpl) bpl.addEventListener('click', function(){ printCaseListing({ dept: listingDeptFilter }); });
+  var bel = document.getElementById('btnExportListing');
+  if(bel) bel.addEventListener('click', function(){ exportCaseListing({ dept: listingDeptFilter }); });
   document.getElementById('view').querySelectorAll('button[data-edit]').forEach(function(b){
     b.addEventListener('click', function(){ editingCaseId = b.dataset.edit; viewCaseLog(); });
   });
