@@ -409,6 +409,13 @@ function currentGovId(){
   return (myProfile && myProfile.govId) || state.govId || '';
 }
 
+/* المحافظة اللي بتتكتب في المستند: العضو بيكتب محافظة حسابه،
+   والمشرف بيكتب محافظة المستشفى نفسها (مش محافظته هو). */
+function writeGovId(){
+  if(isAdminUser) return state.govId || currentGovId();
+  return currentGovId();
+}
+
 /* ملخص المحافظة: بيتحسب من نفس دوال لوحة المتابعة (مفيش حساب تاني)،
    وبيتحفظ في المستند الأساسي عشان تاب «مستشفيات المحافظة» يقراه
    من غير ما يفتح سجلات المرضى. */
@@ -523,6 +530,19 @@ function startCasesMigration(loaded){
   applyLoadedCases();
   casesLoaded = true;
   if(!canWrite()){ migrationPending = false; return; }
+  // نسخة احتياطية من المستند القديم بشكله قبل الترحيل (تتحفظ في الأرشيف، ومش بتتعدل)
+  const { doc, setDoc } = window.__firestoreFns;
+  const backupId = 'pre-migration-' + new Date().toISOString().replace(/[:.]/g,'-');
+  setDoc(doc(db,'hospitals',targetUid,'archive',backupId), {
+    kind: 'pre-migration-backup',
+    facilityId: targetUid,
+    govId: writeGovId(),
+    closedAt: new Date().toISOString(),
+    period: (loaded.facility && loaded.facility.period) || '',
+    facilityName: (loaded.facility && loaded.facility.name) || '',
+    summary: {},
+    snapshot: loaded
+  }).catch(function(){ /* لو فشلت النسخة، الترحيل بيكمل */ });
   saveState().then(function(){
     migrationPending = false;
     showToast('تم نقل سجلات المرضى للمجموعة الفرعية المحمية');
@@ -553,7 +573,7 @@ function queueSave(){
 async function syncCases(){
   if(!ensureDb() || !targetUid || !casesLoaded || !canWrite()) return;
   const { doc, setDoc, deleteDoc } = window.__firestoreFns;
-  const govId = currentGovId();
+  const govId = writeGovId();
   const keep = {};
   const jobs = [];
   const wanted = [];
@@ -595,7 +615,7 @@ async function saveState(){
     const payload = stripCaseArrays(state);
     payload.facilityId = targetUid;
     payload.facilityName = (state.facility && state.facility.name) || '';
-    payload.govId = currentGovId();
+    payload.govId = writeGovId();
     payload.govName = (myProfile && myProfile.govName) || state.govName || '';
     payload.summary = directorateSummary();
     payload.casesMigrated = true;
