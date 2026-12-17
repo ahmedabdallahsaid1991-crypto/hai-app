@@ -758,6 +758,11 @@ async function archiveCurrentMonth(){
       period: state.facility.period || '',
       facilityName: state.facility.name || '',
       summary: {
+        period: state.facility.period || '',
+        patientDays:t.patientDays, ucDays:t.ucDays, cvcDays:t.cvcDays, ventDays:t.ventDays,
+        bsi:t.bsi, uti:t.uti, hap:t.hap, infectionCases:(state.infectionCases||[]).length,
+        clabsiRate:t.clabsiRate, cautiRate:t.cautiRate, vapRate:t.vapRate,
+        followedUp: ssi.followedUp,
         cauti:t.cauti, clabsi:t.clabsi, vap:t.vap, ssi:ssi.cases, operations:ssi.operations,
         nicuPatientDays: nicu.pts,
         abxPrescriptions: hw.prescriptions, abxAccessRate: hw.accessRate,
@@ -970,6 +975,77 @@ function rateCell(cases, days, mult){
   return c + (r===null ? '' : ' (' + fmt(r,1) + ')');
 }
 
+/* ============================================================
+   DIRECTORATE ROLL-UP (role: gov) — نسخة المحافظة
+   قاعدة: مفيش جمع بين شهور مختلفة. المحافظة بتختار الفترة، وكل رقم
+   جاي من نفس المستشفى لنفس الفترة (شهر مقفول من الأرشيف، أو آخر حفظ
+   لو كان بنفس الفترة). أي مستشفى لسه ما أرسلش الفترة دي بيتكتب
+   «لسه ما أرسلش» وبيتستبعد من الإجمالي — مش بيتحسب صفر.
+   ============================================================ */
+function periodSortKey(p){
+  const s = String(p || '');
+  let mi = -1;
+  for(let i=0;i<AR_MONTHS.length;i++){ if(s.indexOf(AR_MONTHS[i]) >= 0) mi = i; }
+  const ym = s.match(/(20\d{2})/);
+  const y = ym ? parseInt(ym[1],10) : 0;
+  return y * 12 + (mi < 0 ? 0 : mi + 1);
+}
+
+/* rows: [{id, name, summary, archive:[{period, summary, closedAt}]}]
+   بيرجّع الفترات المتاحة، وسطور كل مستشفى للفترة المختارة، والإجمالي، والناقص. */
+function govRollup(rows, period){
+  const list = rows || [];
+  const periods = [];
+  const seen = {};
+  const addP = function(p){
+    const t = String(p || '').trim();
+    if(!t || seen[t]) return;
+    seen[t] = 1; periods.push(t);
+  };
+  list.forEach(function(r){
+    if(r.summary && r.summary.period) addP(r.summary.period);
+    (r.archive || []).forEach(function(a){ if(a && a.period) addP(a.period); });
+  });
+  periods.sort(function(a,b){ return periodSortKey(b) - periodSortKey(a); });
+  const chosen = period && seen[period] ? period : (periods[0] || '');
+
+  const lines = list.map(function(r){
+    let src = null, from = '';
+    const rec = (r.archive || []).filter(function(a){ return a && a.period === chosen; })
+                  .sort(function(a,b){ return String(b.closedAt||'').localeCompare(String(a.closedAt||'')); })[0];
+    if(rec && rec.summary){ src = rec.summary; from = 'archive'; }
+    else if(r.summary && r.summary.period === chosen){ src = r.summary; from = 'live'; }
+    return { id: r.id, name: r.name, period: chosen, from: from, s: src };
+  });
+
+  const T = { patientDays:0, cvcDays:0, ucDays:0, ventDays:0, clabsi:0, cauti:0, vap:0,
+              ssiCases:0, operations:0, followedUp:0, infectionCases:0 };
+  let reported = 0;
+  const missing = [];
+  lines.forEach(function(l){
+    if(!l.s){ missing.push(l.name); return; }
+    reported++;
+    ['patientDays','cvcDays','ucDays','ventDays','clabsi','cauti','vap','ssiCases','operations','infectionCases'].forEach(function(k){
+      T[k] += num(l.s[k]);
+    });
+    if(l.s.followedUp !== null && l.s.followedUp !== undefined) T.followedUp += num(l.s.followedUp);
+  });
+
+  return {
+    period: chosen,
+    periods: periods,
+    lines: lines,
+    reported: reported,
+    missing: missing,
+    totals: T,
+    totalsRates: {
+      clabsi: rate(T.clabsi, T.cvcDays, 1000),
+      cauti: rate(T.cauti, T.ucDays, 1000),
+      vap: rate(T.vap, T.ventDays, 1000)
+    }
+  };
+}
+
 async function viewDirectorate(){
   const view = document.getElementById('view');
   const gid = myGovId || '';
@@ -1003,82 +1079,120 @@ async function viewDirectorate(){
     return;
   }
 
-  const T = { pd:0, clabsi:0, cvc:0, cauti:0, uc:0, vap:0, vent:0, ssi:0, ops:0, followed:0, cases:0 };
-  const body = rows.map(function(r){
-    const s = r.summary;
-    if(!s){
+  // الأرشيف (الشهور المقفولة) لكل مستشفى — استعلام مفلتر بـgovId زي ما القواعد بتشترط
+  for(let i=0;i<rows.length;i++){
+    rows[i].archive = [];
+    try{
+      const aq = query(collection(db,'hospitals',rows[i].id,'archive'), where('govId','==', gid));
+      const asnap = await getDocs(aq);
+      asnap.forEach(function(d){ rows[i].archive.push(Object.assign({ id:d.id }, d.data())); });
+    }catch(e){ rows[i].archiveError = (e && e.code) ? e.code : 'error'; }
+  }
+
+  const render = function(period){
+    const R = govRollup(rows.map(function(r){
+      return { id:r.id, name:hospName(r), summary:r.summary, archive:r.archive };
+    }), period);
+
+    const periodOptions = R.periods.length
+      ? R.periods.map(function(p){ return `<option value="${p}" ${p===R.period?'selected':''}>${p}</option>`; }).join('')
+      : `<option value="">— مفيش فترات محفوظة —</option>`;
+
+    const body = R.lines.map(function(l){
+      if(!l.s){
+        return `<tr>
+          <td><b>${l.name}</b></td>
+          <td colspan="6" style="color:var(--muted);">لسه ما أرسلش ${R.period || 'الشهر'} — مش داخل في الإجمالي</td>
+          <td style="white-space:nowrap;"><button class="btn small" data-open="${l.id}">فتح</button></td>
+        </tr>`;
+      }
+      const tag = l.from === 'archive'
+        ? '<span class="tag" title="شهر مقفول في الأرشيف">مقفول</span>'
+        : '<span class="tag" title="آخر حفظ من المستشفى">آخر حفظ</span>';
       return `<tr>
-        <td>${hospName(r)}</td>
-        <td colspan="6" style="color:var(--muted);">لسه مفيش أرقام محفوظة من المستشفى ده</td>
-        <td style="white-space:nowrap;"><button class="btn small" data-open="${r.id}">فتح</button></td>
+        <td><b>${l.name}</b><div style="font-size:11px; color:var(--muted);">${l.s.period || R.period || '—'} ${tag}</div></td>
+        <td>${num(l.s.patientDays)}</td>
+        <td>${rateCell(l.s.clabsi, l.s.cvcDays, 1000)}</td>
+        <td>${rateCell(l.s.cauti, l.s.ucDays, 1000)}</td>
+        <td>${rateCell(l.s.vap, l.s.ventDays, 1000)}</td>
+        <td>${num(l.s.ssiCases)} / ${num(l.s.operations)}${l.s.followedUp!=null ? ' <span style="font-size:11px;color:var(--muted);">(متابَعة '+num(l.s.followedUp)+')</span>' : ''}</td>
+        <td>${num(l.s.infectionCases)}</td>
+        <td style="white-space:nowrap;"><button class="btn small" data-open="${l.id}">فتح</button></td>
       </tr>`;
-    }
-    T.pd += num(s.patientDays); T.clabsi += num(s.clabsi); T.cvc += num(s.cvcDays);
-    T.cauti += num(s.cauti); T.uc += num(s.ucDays); T.vap += num(s.vap); T.vent += num(s.ventDays);
-    T.ssi += num(s.ssiCases); T.ops += num(s.operations);
-    if(s.followedUp !== null && s.followedUp !== undefined) T.followed += num(s.followedUp);
-    T.cases += num(s.infectionCases);
-    const when = s.computedAt ? new Date(s.computedAt).toLocaleDateString('ar-EG') : '—';
-    return `<tr>
-      <td><b>${hospName(r)}</b><div style="font-size:11px; color:var(--muted);">${s.period || '—'}</div></td>
-      <td>${num(s.patientDays)}</td>
-      <td>${rateCell(s.clabsi, s.cvcDays, 1000)}</td>
-      <td>${rateCell(s.cauti, s.ucDays, 1000)}</td>
-      <td>${rateCell(s.vap, s.ventDays, 1000)}</td>
-      <td>${num(s.ssiCases)} / ${num(s.operations)}${s.followedUp!=null ? ' <span style="font-size:11px;color:var(--muted);">(متابَعة '+num(s.followedUp)+')</span>' : ''}</td>
-      <td>${num(s.infectionCases)}</td>
-      <td style="white-space:nowrap;">${when}<br><button class="btn small" data-open="${r.id}">فتح</button></td>
-    </tr>`;
-  }).join('');
+    }).join('');
 
-  const totalRow = `<tr style="background:var(--cream); font-weight:700;">
-      <td>إجمالي المحافظة (${rows.length} مستشفى)</td>
-      <td>${T.pd}</td>
-      <td>${rateCell(T.clabsi, T.cvc, 1000)}</td>
-      <td>${rateCell(T.cauti, T.uc, 1000)}</td>
-      <td>${rateCell(T.vap, T.vent, 1000)}</td>
-      <td>${T.ssi} / ${T.ops}${T.followed ? ' <span style="font-size:11px;font-weight:400;">(متابَعة '+T.followed+')</span>' : ''}</td>
-      <td>${T.cases}</td>
-      <td>—</td>
-    </tr>`;
+    const totalRow = `<tr style="background:var(--cream); font-weight:700;">
+        <td>إجمالي المحافظة — ${R.reported} من ${R.lines.length} مستشفى</td>
+        <td>${R.totals.patientDays}</td>
+        <td>${rateCell(R.totals.clabsi, R.totals.cvcDays, 1000)}</td>
+        <td>${rateCell(R.totals.cauti, R.totals.ucDays, 1000)}</td>
+        <td>${rateCell(R.totals.vap, R.totals.ventDays, 1000)}</td>
+        <td>${R.totals.ssiCases} / ${R.totals.operations}${R.totals.followedUp ? ' <span style="font-size:11px;font-weight:400;">(متابَعة '+R.totals.followedUp+')</span>' : ''}</td>
+        <td>${R.totals.infectionCases}</td>
+        <td>—</td>
+      </tr>`;
 
-  view.innerHTML = `
-    <div class="card section">
-      <h2>🏛️ مستشفيات المحافظة — ${myGovName || gid} <span class="tag">${rows.length}</span></h2>
-      <div class="note">كل رقم هنا محسوب من سجلات المستشفى نفسه بنفس معادلات لوحة المتابعة، ومكتوب جنبه تاريخ آخر حفظ. «فتح» بيعرض شاشة المستشفى للاطلاع — قراءة فقط.</div>
-      <div style="overflow:auto; margin-top:12px;">
-      <table>
-        <thead><tr>
-          <th>المستشفى / الفترة</th>
-          <th>أيام الإقامة</th>
-          <th>CLABSI /1000 يوم قسطرة</th>
-          <th>CAUTI /1000 يوم قسطرة بولية</th>
-          <th>VAP /1000 يوم تنفس</th>
-          <th>SSI / عمليات مُجراة</th>
-          <th>حالات بالاسم</th>
-          <th>آخر حفظ</th>
-        </tr></thead>
-        <tbody>${body}${totalRow}</tbody>
-      </table>
-      </div>
-      <div class="note">صف الإجمالي: المعدلات فيه محسوبة من مجموع حالات المحافظة ÷ مجموع أيام الأجهزة (معدل مجمّع)، مش متوسط للمعدلات.</div>
-    </div>`;
+    const missingBox = R.missing.length
+      ? `<div class="note" style="border-color:#b3261e;">
+           <b>مستشفيات لسه ما أرسلتش ${R.period || 'الشهر المختار'} (${R.missing.length}):</b> ${R.missing.join(' · ')}
+           <div style="margin-top:4px;">دول مش داخلين في صف الإجمالي. الإجمالي بيغطي ${R.reported} مستشفى بس.</div>
+         </div>`
+      : '';
 
-  view.querySelectorAll('button[data-open]').forEach(function(btn){
-    btn.addEventListener('click', function(){
-      switchTargetHospital(btn.dataset.open, true);
-      currentPage = 'dashboard';
-      renderAll();
+    const archiveErr = rows.filter(function(r){ return r.archiveError; }).length
+      ? `<div class="note">الشهور المقفولة مش مقروءة لحسابك دلوقتي (${rows.filter(function(r){ return r.archiveError; })[0].archiveError}) — الأرقام اللي فوق جاية من آخر حفظ للمستشفيات بس.</div>`
+      : '';
+
+    view.innerHTML = `
+      <div class="card section">
+        <h2>🏛️ مستشفيات المحافظة — ${myGovName || gid} <span class="tag">${rows.length}</span></h2>
+        <div class="row3" style="margin-top:10px;">
+          <div class="field"><label>الفترة</label><select id="govPeriod">${periodOptions}</select></div>
+          <div class="field" style="grid-column:span 2; align-self:end;">
+            <div class="note" style="margin:0;">مفيش جمع بين شهور مختلفة: كل مستشفى بيدخل بأرقام الفترة المختارة بس. المعدلات في صف الإجمالي محسوبة من مجموع الحالات ÷ مجموع أيام الأجهزة (معدل مجمّع)، مش متوسط للمعدلات.</div>
+          </div>
+        </div>
+        ${missingBox}
+        ${archiveErr}
+        <div style="overflow:auto; margin-top:12px;">
+        <table>
+          <thead><tr>
+            <th>المستشفى / الفترة</th>
+            <th>أيام الإقامة</th>
+            <th>CLABSI /1000 يوم قسطرة</th>
+            <th>CAUTI /1000 يوم قسطرة بولية</th>
+            <th>VAP /1000 يوم تنفس</th>
+            <th>SSI / عمليات مُجراة</th>
+            <th>حالات بالاسم</th>
+            <th>فتح</th>
+          </tr></thead>
+          <tbody>${body}${totalRow}</tbody>
+        </table>
+        </div>
+        <div class="note">كل رقم جاي من سجلات المستشفى نفسه بنفس معادلات لوحة المتابعة. «فتح» بيعرض شاشة المستشفى للاطلاع — قراءة فقط، وأسماء المرضى ظاهرة للمديرية زي ما اتقرر.</div>
+      </div>`;
+
+    const sel = document.getElementById('govPeriod');
+    if(sel) sel.addEventListener('change', function(){ render(sel.value); });
+    view.querySelectorAll('button[data-open]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        switchTargetHospital(btn.dataset.open, true);
+        currentPage = 'dashboard';
+        renderAll();
+      });
     });
-  });
+  };
+
+  render('');
 }
 
 async function viewArchive(){
   document.getElementById('view').innerHTML = `<div class="card section"><h2>الأرشيف الشهري</h2><p style="font-size:13px; color:var(--muted);">جارِ التحميل...</p></div>`;
   if(!db || !targetUid){ document.getElementById('view').innerHTML = `<div class="card section"><h2>الأرشيف الشهري</h2><p>غير متصل بقاعدة البيانات.</p></div>`; return; }
   try{
-    const { collection, getDocs } = window.__firestoreFns;
-    const snap = await getDocs(collection(db,'hospitals',targetUid,'archive'));
+    const { collection, getDocs, query, where } = window.__firestoreFns;
+    const archiveCol = collection(db,'hospitals',targetUid,'archive');
+    const snap = await getDocs(isGovUser ? query(archiveCol, where('govId','==', myGovId || '__none__')) : archiveCol);
     const records = [];
     snap.forEach(d=> records.push({id:d.id, ...d.data()}));
     records.sort((a,b)=> (b.closedAt||'').localeCompare(a.closedAt||''));
