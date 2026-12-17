@@ -949,11 +949,12 @@ async function viewAdmin(){
   });
   view.querySelectorAll('select[data-govset]').forEach(sel=>{
     sel.addEventListener('change', async ()=>{
-      const { doc, updateDoc } = window.__firestoreFns;
       const uid = sel.dataset.govset;
+      const rec = adminUsersList.find(function(u){ return u.uid === uid; });
+      const fid = (rec && rec.role !== 'gov') ? (rec.facilityId || '') : '';
       try{
-        await updateDoc(doc(db,'users',uid), { govId: sel.value, govName: govNameOf(sel.value) });
-        showToast('تم تحديث المحافظة');
+        const res = await setMemberGovernorate(uid, fid, sel.value);
+        showToast(res.hospital ? 'تم ربط المنشأة بالمحافظة' : 'تم تحديث المحافظة على الحساب');
         await loadAdminUsersList();
         if(myProfile && currentUser && uid === currentUser.uid){ myProfile.govId = sel.value; myProfile.govName = govNameOf(sel.value); myGovId = sel.value; myGovName = govNameOf(sel.value); }
       }catch(e){ showToast('تعذّر تحديث المحافظة: ' + (e && e.code ? e.code : 'خطأ')); }
@@ -966,6 +967,26 @@ async function viewAdmin(){
    بتقرا المستند الأساسي لكل مستشفى (govId == محافظتي) — بدون سجلات المرضى.
    الأرقام دي محسوبة أصلاً من سجلات المستشفى بنفس دوال لوحة المتابعة.
    ============================================================ */
+/* ربط المنشأة بمحافظتها: المشرف بيغيّر المحافظة من لوحة المشرف،
+   فبتتكتب على مستند العضوية و على مستند المنشأة نفسه في نفس اللحظة —
+   من غير ما نستنى المستشفى تحفظ، لأن تاب المديرية بيقرا govId من مستند المنشأة. */
+async function setMemberGovernorate(uid, fid, govId){
+  const { doc, updateDoc, getDoc } = window.__firestoreFns;
+  const name = govNameOf(govId);
+  await updateDoc(doc(db,'users',uid), { govId: govId, govName: name });
+  const out = { user:true, hospital:false };
+  if(fid){
+    try{
+      const hs = await getDoc(doc(db,'hospitals',fid));
+      if(hs.exists()){
+        await updateDoc(doc(db,'hospitals',fid), { govId: govId, govName: name, facilityId: fid });
+        out.hospital = true;
+      }
+    }catch(e){ out.error = (e && e.code) ? e.code : 'error'; }
+  }
+  return out;
+}
+
 function hospName(r){
   return r.facilityName || (r.facility && r.facility.name) || r.id;
 }
