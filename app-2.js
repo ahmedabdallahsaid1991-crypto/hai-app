@@ -805,9 +805,11 @@ async function deletePendingRequest(uidToReject, facilityId){
 
 async function viewAdmin(){
   await loadAdminUsersList();
+  await loadAdminHospitals();
   const pending = adminUsersList.filter(function(u){ return profileStatus(u)==='pending'; });
-  const active  = adminUsersList.filter(function(u){ return profileStatus(u)==='active'; });
+  const active  = adminAccountsFor(adminUsersList, adminGovFilter);
   const stopped = adminUsersList.filter(function(u){ return profileStatus(u)==='stopped'; });
+  const govSummary = adminGovSummary(adminUsersList, adminHospitals);
   const roleLabel = function(r){ return r==='gov' ? 'مديرية' : (r==='admin' ? 'مشرف' : 'منشأة'); };
   const nameOf = function(u){ return u.facilityName || u.hospitalName || '—'; };
   const govOptionsHtml = function(cur){
@@ -830,17 +832,60 @@ async function viewAdmin(){
     </tr>`;
   }).join('');
 
+  let tAccounts = 0, tFacilities = 0, tReporting = 0, tPatientDays = 0, tCases = 0;
   const activeRows = active.map(function(u){
+    const fid = u.facilityId || u.uid;
+    const h = u.role === 'gov' ? null : adminHospitals[fid];
+    const sm = h && h.summary;
+    let numbersCell = '<span style="color:var(--muted);">—</span>';
+    if(u.role !== 'gov'){
+      tAccounts++; tFacilities++;
+      if(sm){
+        tReporting++;
+        tPatientDays += num(sm.patientDays);
+        tCases += num(sm.infectionCases);
+        numbersCell = `<b>${sm.period||'—'}</b><div style="font-size:11px;color:var(--muted);">أيام إقامة ${num(sm.patientDays)} · حالات ${num(sm.infectionCases)}</div>`;
+      } else {
+        numbersCell = '<span style="color:#b3261e;">لسه ما حفظش أرقام</span>';
+      }
+    }
     return `<tr>
       <td>${nameOf(u)}</td>
       <td><span class="tag">${roleLabel(u.role)}</span></td>
-      <td><select data-govset="${u.uid}" style="min-width:120px;">${govOptionsHtml(u.govId||'')}</select></td>
+      <td><select data-govset="${u.uid}" style="min-width:120px;" title="تغيير محافظة المنشأة — ده بيفيّر مين يشوف البيانات">${govOptionsHtml(u.govId||'')}</select></td>
+      <td>${numbersCell}</td>
       <td>${u.email||'—'}</td>
-      <td style="font-family:monospace; font-size:11px;">${u.facilityId||u.uid}</td>
+      <td style="font-family:monospace; font-size:11px;">${fid}</td>
       <td style="white-space:nowrap;">
-        ${u.role==='gov' ? '' : `<button class="btn ghost small" data-view="${u.facilityId||u.uid}">👁 عرض البيانات</button>`}
+        ${u.role==='gov' ? '' : `<button class="btn ghost small" data-view="${fid}">👁 عرض البيانات</button>`}
         ${(currentUser && u.uid===currentUser.uid) ? '<span style="font-size:11px;color:var(--muted);">حسابك</span>' : `<button class="btn danger small" data-stop="${u.uid}">⏸ إيقاف الحساب</button>`}
       </td>
+    </tr>`;
+  }).join('');
+
+  const filterLabel = adminGovFilter ? (govNameOf(adminGovFilter) || adminGovFilter) : 'كل المحافظات';
+  const totalRow = adminGovFilter ? `<tr style="background:var(--cream); font-weight:700;">
+      <td colspan="2">إجمالي ${filterLabel}</td>
+      <td>${tFacilities} منشأة</td>
+      <td>${tReporting} أرسلت أرقام<div style="font-size:11px;font-weight:400;">أيام إقامة ${tPatientDays} · حالات ${tCases}</div></td>
+      <td colspan="3"></td>
+    </tr>` : '';
+
+  const govFilterOptions = '<option value="">كل المحافظات</option>' + GOV_LIST.map(function(g){
+    return '<option value="'+g.id+'"'+(g.id===adminGovFilter?' selected':'')+'>'+g.name+'</option>';
+  }).join('');
+
+  const summaryRows = govSummary.map(function(g){
+    const when = g.lastSave ? new Date(g.lastSave).toLocaleDateString('ar-EG') : '—';
+    const sel = (g.govId === adminGovFilter);
+    return `<tr style="${sel?'background:#eef3f4;':''}">
+      <td><button class="btn ghost small" data-govfilter="${g.govId}">${g.govName}</button></td>
+      <td>${g.accounts}</td>
+      <td>${g.facilities}</td>
+      <td>${g.reporting}</td>
+      <td>${g.patientDays}</td>
+      <td>${g.infectionCases}</td>
+      <td>${when}</td>
     </tr>`;
   }).join('');
 
@@ -870,14 +915,33 @@ async function viewAdmin(){
     </div>
 
     <div class="card section">
-      <h2>🏥 الحسابات المفعّلة <span class="tag">${active.length}</span></h2>
-      <div style="overflow:auto;">
+      <h2>🗺️ ملخص المحافظات <span class="tag">${govSummary.length}</span></h2>
+      <div class="note">صف لكل محافظة فيها حسابات: كام منشأة، وكام واحدة أرسلت أرقام، ومجموع أيام الإقامة والحالات وآخر حفظ. دوس على اسم المحافظة عشان تفلتر الجدول اللي تحت. <b>ده عرض بس — مش بيغيّر محافظة أي مستشفى.</b></div>
+      <div style="overflow:auto; margin-top:10px;">
       <table>
-        <thead><tr><th>المنشأة / المديرية</th><th>النوع</th><th>المحافظة (govId)</th><th>البريد الإلكتروني</th><th>معرف المنشأة (facilityId)</th><th></th></tr></thead>
-        <tbody>${active.length? activeRows : `<tr><td colspan="6" style="color:var(--muted);">لا توجد حسابات مفعّلة بعد</td></tr>`}</tbody>
+        <thead><tr><th>المحافظة</th><th>حسابات</th><th>منشآت</th><th>أرسلت أرقام</th><th>أيام إقامة</th><th>حالات</th><th>آخر حفظ</th></tr></thead>
+        <tbody>${govSummary.length? summaryRows : `<tr><td colspan="7" style="color:var(--muted);">مفيش حسابات مفعّلة بعد</td></tr>`}</tbody>
       </table>
       </div>
-      <div class="note">تغيير المحافظة من الجدول بيحدّد أي مديرية تشوف بيانات المنشأة في تاب «مستشفيات المحافظة». «إيقاف الحساب» بيمنع الدخول ويسيب البيانات زي ما هي.</div>
+    </div>
+
+    <div class="card section">
+      <h2>🏥 الحسابات المفعّلة <span class="tag">${active.length}</span></h2>
+      <div class="row3" style="margin-top:10px;">
+        <div class="field"><label>فلتر العرض — محافظة</label><select id="admGovFilter">${govFilterOptions}</select></div>
+        <div class="field" style="grid-column:span 2; align-self:end;">
+          <div class="note" style="margin:0; border-color:#1F4E5F;">
+            <b>الفلتر ده للعرض بس.</b> عشان تغيّر محافظة مستشفى، استخدم القائمة اللي في عمود «المحافظة (govId)» جوه سطر المستشفى — التغيير هناك بيتحفظ على حساب المنشأة وعلى مستندها، وهو اللي بيحدّد أي مديرية تشوف بياناتها.
+          </div>
+        </div>
+      </div>
+      <div style="overflow:auto; margin-top:10px;">
+      <table>
+        <thead><tr><th>المنشأة / المديرية</th><th>النوع</th><th>المحافظة (govId) — تغيير</th><th>آخر أرقام</th><th>البريد الإلكتروني</th><th>معرف المنشأة</th><th></th></tr></thead>
+        <tbody>${active.length? activeRows : `<tr><td colspan="7" style="color:var(--muted);">مفيش حسابات في الفلتر ده</td></tr>`}${totalRow}</tbody>
+      </table>
+      </div>
+      <div class="note">«إيقاف الحساب» بيمنع الدخول ويسيب البيانات زي ما هي.</div>
     </div>
 
     <div class="card section">
@@ -947,6 +1011,11 @@ async function viewAdmin(){
       currentPage='dashboard'; renderAll();
     });
   });
+  const gfilter = document.getElementById('admGovFilter');
+  if(gfilter) gfilter.addEventListener('change', function(){ adminGovFilter = gfilter.value; viewAdmin(); });
+  view.querySelectorAll('button[data-govfilter]').forEach(btn=>{
+    btn.addEventListener('click', function(){ adminGovFilter = btn.dataset.govfilter; viewAdmin(); });
+  });
   view.querySelectorAll('select[data-govset]').forEach(sel=>{
     sel.addEventListener('change', async ()=>{
       const uid = sel.dataset.govset;
@@ -967,6 +1036,64 @@ async function viewAdmin(){
    بتقرا المستند الأساسي لكل مستشفى (govId == محافظتي) — بدون سجلات المرضى.
    الأرقام دي محسوبة أصلاً من سجلات المستشفى بنفس دوال لوحة المتابعة.
    ============================================================ */
+/* ============================================================
+   لوحة المشرف — فلتر المحافظة وملخص المحافظات
+   ملاحظة مهمة: الفلتر ده للعرض بس. تغيير محافظة مستشفى بيتم من
+   القائمة اللي في عمود «المحافظة (govId)» جوه سطر المستشفى نفسه.
+   ============================================================ */
+let adminGovFilter = '';     // '' = كل المحافظات
+let adminHospitals = {};     // facilityId → { name, govId, summary }
+
+async function loadAdminHospitals(){
+  adminHospitals = {};
+  try{
+    const { collection, getDocs } = window.__firestoreFns;
+    const snap = await getDocs(collection(window.__firestoreDb,'hospitals'));
+    snap.forEach(function(d){
+      const v = d.data();
+      adminHospitals[d.id] = { id:d.id, name:v.facilityName||'', govId:v.govId||'', summary:v.summary||null };
+    });
+  }catch(e){ adminHospitals = {}; }
+}
+
+/* صف إجمالي لكل محافظة — من حسابات المنشآت المفعّلة وأرقام مستنداتها */
+function adminGovSummary(users, hospMap){
+  const map = {};
+  const blank = function(gid){
+    return { govId:gid, govName: gid ? (govNameOf(gid)||gid) : 'غير محددة',
+             accounts:0, facilities:0, reporting:0, patientDays:0, infectionCases:0, lastSave:'' };
+  };
+  (users||[]).forEach(function(u){
+    if(profileStatus(u) !== 'active') return;
+    const gid = u.govId || '';
+    const g = map[gid] || (map[gid] = blank(gid));
+    g.accounts++;
+    if(u.role === 'gov') return;                 // حساب المديرية مش منشأة
+    const fid = u.facilityId || u.uid;
+    const h = (hospMap||{})[fid];
+    if(h) g.facilities++;
+    const sm = h && h.summary;
+    if(sm){
+      g.reporting++;
+      g.patientDays += num(sm.patientDays);
+      g.infectionCases += num(sm.infectionCases);
+      const when = sm.computedAt || '';
+      if(String(when) > String(g.lastSave)) g.lastSave = when;
+    }
+  });
+  return Object.keys(map).map(function(k){ return map[k]; })
+    .sort(function(a,b){ return (b.facilities - a.facilities) || String(a.govName).localeCompare(String(b.govName)); });
+}
+
+/* الحسابات المفعّلة بعد فلتر المحافظة */
+function adminAccountsFor(users, govFilter){
+  return (users||[]).filter(function(u){
+    if(profileStatus(u) !== 'active') return false;
+    if(!govFilter) return true;
+    return (u.govId || '') === govFilter;
+  });
+}
+
 /* ربط المنشأة بمحافظتها: المشرف بيغيّر المحافظة من لوحة المشرف،
    فبتتكتب على مستند العضوية و على مستند المنشأة نفسه في نفس اللحظة —
    من غير ما نستنى المستشفى تحفظ، لأن تاب المديرية بيقرا govId من مستند المنشأة. */
