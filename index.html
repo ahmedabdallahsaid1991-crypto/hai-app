@@ -18,6 +18,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HAI Surveillance">
+<meta name="app-build" content="202612252030">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root{
@@ -204,6 +205,15 @@
   .hidden{display:none !important;}
   .credit{text-align:center; font-size:11.5px; color:var(--muted); line-height:1.8; margin:18px 0 6px 0;}
   .credit b{display:block; color:var(--navy-deep); font-size:13px; font-weight:800;}
+  .syncbar{
+    position:sticky; top:0; z-index:30; display:flex; align-items:center; gap:8px;
+    margin:0 0 14px 0; padding:10px 14px; border-radius:14px;
+    font-size:12.5px; font-weight:700; border:1px solid transparent; line-height:1.5;
+  }
+  .syncbar.offline{background:var(--amber-bg); color:var(--amber); border-color:#eedcae;}
+  .syncbar.pending{background:var(--amber-bg); color:var(--amber); border-color:#eedcae;}
+  .syncbar.syncing{background:var(--teal-light); color:var(--navy); border-color:#cfe3e7;}
+  .syncbar.done{background:var(--good-bg); color:var(--good); border-color:#c9e4d5;}
   .toast{
     position:fixed; bottom:18px; left:50%; transform:translateX(-50%);
     background:var(--navy-deep); color:#fff; padding:11px 20px; border-radius:var(--r-pill);
@@ -255,18 +265,19 @@
         <button class="btn ghost small" id="btnLogoutTop">خروج</button>
       </div>
     </div>
+    <div id="syncBar" class="syncbar" style="display:none" role="status" aria-live="polite"></div>
     <div id="view"></div>
   </main>
 </div>
 
 <div class="toast" id="toast"></div>
 
-<script src="./app-1.js?v=20261216f"></script>
-<script src="./app-2b.js?v=20261216f"></script>
+<script src="./app-1.js?v=202612252030"></script>
+<script src="./app-2b.js?v=202612252030"></script>
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection, getDocs, query, where } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection, getDocs, query, where } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   const firebaseConfig = {
@@ -279,8 +290,128 @@
   };
 
   const app = initializeApp(firebaseConfig);
-  window.__firestoreDb = getFirestore(app);
-  window.__firestoreFns = { doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection, getDocs, query, where };
+
+  /* كاش محلي دائم: أي كتابة وانت أوفلاين بتتحفظ على الجهاز وتترفع لوحدها أول ما النت يرجع */
+  let fsDb = null;
+  try{
+    fsDb = initializeFirestore(app, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+    });
+  }catch(e){
+    try{ fsDb = getFirestore(app); }catch(_){ }
+  }
+  window.__firestoreDb = fsDb;
+
+  const rawFns = { doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection, getDocs, query, where };
+  window.__firestoreFns = rawFns;
+
+  /* ===== شريط حالة المزامنة ===== */
+  const SYNC_KEY = 'hai_pending_sync';
+  let pendingWrites = 0;
+  try{ pendingWrites = parseInt(localStorage.getItem(SYNC_KEY) || '0', 10) || 0; }catch(_){ }
+  let syncPhase = '';
+  let syncTimer = null, doneTimer = null;
+
+  function savePending(n){
+    pendingWrites = Math.max(0, n | 0);
+    try{
+      if(pendingWrites > 0) localStorage.setItem(SYNC_KEY, String(pendingWrites));
+      else localStorage.removeItem(SYNC_KEY);
+    }catch(_){ }
+  }
+
+  function renderSyncBar(){
+    const bar = document.getElementById('syncBar');
+    if(!bar) return;
+    let cls = '', txt = '';
+    if(!navigator.onLine){
+      cls = 'offline';
+      txt = pendingWrites > 0
+        ? '📴 مفيش نت — ' + pendingWrites + ' تغيير متسجل على الجهاز ومستني المزامنة، هيروح لوحده لما النت يرجع'
+        : '📴 مفيش نت — اللي بتسجله بيتحفظ على الجهاز وهيروح لوحده لما النت يرجع';
+    } else if(syncPhase === 'syncing'){
+      cls = 'syncing';
+      txt = '🔄 بيتم رفع اللي اتسجل وانتم أوفلاين…';
+    } else if(pendingWrites > 0){
+      cls = 'pending';
+      txt = '⏳ ' + pendingWrites + ' تغيير مستني المزامنة…';
+    } else if(syncPhase === 'done'){
+      cls = 'done';
+      txt = '✓ كل حاجة متزامنة';
+    }
+    if(cls){
+      bar.className = 'syncbar ' + cls;
+      bar.textContent = txt;
+      bar.style.display = 'flex';
+    } else {
+      bar.className = 'syncbar';
+      bar.textContent = '';
+      bar.style.display = 'none';
+    }
+  }
+
+  function checkSync(delay){
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(async function(){
+      if(!navigator.onLine || !window.__firestoreDb || typeof waitForPendingWrites !== 'function'){ renderSyncBar(); return; }
+      syncPhase = 'syncing';
+      renderSyncBar();
+      try{
+        await Promise.race([
+          waitForPendingWrites(window.__firestoreDb),
+          new Promise(function(_, reject){ setTimeout(function(){ reject(new Error('sync-timeout')); }, 20000); })
+        ]);
+        savePending(0);
+        syncPhase = 'done';
+        renderSyncBar();
+        clearTimeout(doneTimer);
+        doneTimer = setTimeout(function(){ syncPhase = ''; renderSyncBar(); }, 5000);
+      }catch(e){
+        syncPhase = '';
+        renderSyncBar();
+      }
+    }, delay || 800);
+  }
+
+  function noteWrite(){
+    savePending(pendingWrites + 1);
+    syncPhase = '';
+    renderSyncBar();
+    checkSync(900);
+  }
+
+  /* Firestore بيرجّع الوعد بعد ما السيرفر يستلم الكتابة — يعني أي حفظ وانت أوفلاين
+     يفضل معلّق. فبنعتبر الكتابة خلصت لما تتكتب في الكاش المحلي (بتحصل فورًا)،
+     والسيرفر بياخدها لوحده أول ما النت يرجع. */
+  function settleWhenStored(p){
+    const wait = navigator.onLine ? 6000 : 500;
+    return new Promise(function(resolve, reject){
+      let done = false;
+      const t = setTimeout(function(){ if(!done){ done = true; resolve('stored-locally'); } }, wait);
+      p.then(function(v){ if(!done){ done = true; clearTimeout(t); resolve(v); } },
+             function(e){ if(!done){ done = true; clearTimeout(t); reject(e); } });
+    });
+  }
+
+  ['setDoc', 'updateDoc', 'deleteDoc'].forEach(function(name){
+    const orig = rawFns[name];
+    if(typeof orig !== 'function') return;
+    rawFns[name] = function(){
+      const p = orig.apply(null, arguments);
+      noteWrite();
+      try{
+        if(p && typeof p.then === 'function'){
+          p.catch(function(){ if(pendingWrites > 0){ savePending(pendingWrites - 1); renderSyncBar(); } });
+        }
+      }catch(_){ }
+      return settleWhenStored(p);
+    };
+  });
+
+  window.addEventListener('online', function(){ renderSyncBar(); checkSync(400); });
+  window.addEventListener('offline', function(){ renderSyncBar(); });
+  renderSyncBar();
+  if(navigator.onLine && pendingWrites > 0) checkSync(1200);
 
   const auth = getAuth(app);
   window.__authFns = { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut };
@@ -290,6 +421,16 @@
   onAuthStateChanged(auth, (user)=>{
     window.dispatchEvent(new CustomEvent('auth-state-changed', { detail: { user } }));
   });
+</script>
+
+<script>
+  if('serviceWorker' in navigator){
+    window.addEventListener('load', function(){
+      navigator.serviceWorker.register('./sw.js', {scope:'./', updateViaCache:'none'})
+        .then(function(reg){ try{ reg.update(); }catch(_){} })
+        .catch(function(){});
+    });
+  }
 </script>
 </body>
 </html>

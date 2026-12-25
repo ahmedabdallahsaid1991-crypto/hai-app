@@ -381,6 +381,7 @@ let casesLoaded = false;
 let casesPersisted = {};        // caseId -> بصمة آخر نسخة محفوظة
 let migrationPending = false;
 let casesSyncing = false;
+let casesFromCache = true;   // آخر snapshot للسجلات: جاي من الكاش المحلي (أوفلاين) ولا من السيرفر
 let loadedCases = { infection:[], ssi:[], lab:[] };
 
 /* هوية الحساب الحالي */
@@ -504,6 +505,7 @@ function initFirebase(){
       else inf.push(rec);
     });
     casesPersisted = seen;
+    casesFromCache = !!(snap.metadata && snap.metadata.fromCache);
     if(migrationPending || casesSyncing) return;   // إحنا اللي بنكتب — الذاكرة هي الأصل
     loadedCases = { infection:inf, ssi:ssi, lab:lab };
     applyLoadedCases();
@@ -596,9 +598,13 @@ async function syncCases(){
     });
     jobs.push(setDoc(doc(db,'hospitals',targetUid,'cases',id), payload));
   });
-  Object.keys(casesPersisted).forEach(function(id){
-    if(!(id in keep)) jobs.push(deleteDoc(doc(db,'hospitals',targetUid,'cases',id)));
-  });
+  /* الحذف بيتم بس لما القايمة تكون جاية من السيرفر. لو جايه من الكاش (أوفلاين)
+     منحذفش — ممكن تكون نسخة قديمة وفيها شغل حد تاني اتسجل بعدها. */
+  if(!casesFromCache){
+    Object.keys(casesPersisted).forEach(function(id){
+      if(!(id in keep)) jobs.push(deleteDoc(doc(db,'hospitals',targetUid,'cases',id)));
+    });
+  }
   if(!jobs.length) return;
   casesSyncing = true;
   try{
