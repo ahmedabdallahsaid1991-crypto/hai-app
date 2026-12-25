@@ -18,7 +18,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HAI Surveillance">
-<meta name="app-build" content="202612252030">
+<meta name="app-build" content="202612252105">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root{
@@ -121,12 +121,21 @@
   th{background:var(--teal-light); color:var(--navy-deep); font-weight:700; font-size:12.3px;}
   td:first-child, th:first-child{text-align:right;}
   tr:hover td{background:#FAFCFB;}
-  input[type=number], input[type=text], input[type=date]{
-    width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:12px;
-    font-family:inherit; font-size:13px; text-align:center; background:#fff; color:var(--ink);
+  input[type=number], input[type=text], input[type=date], input[type=email], input[type=password], input[type=tel], select{
+    width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:12px;
+    font-family:inherit; font-size:13.5px; text-align:center; background:#fff; color:var(--ink);
+    min-height:40px; line-height:1.4;
   }
-  input[type=text]{text-align:right;}
-  input:focus{outline:2px solid var(--teal); outline-offset:1px; border-color:var(--teal);}
+  input[type=text], input[type=email], input[type=password], input[type=tel]{text-align:right;}
+  select{text-align:right; padding-left:30px;}
+  input:focus, select:focus, textarea:focus{outline:2px solid var(--teal); outline-offset:1px; border-color:var(--teal);}
+  input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus{
+    -webkit-text-fill-color:var(--ink); -webkit-box-shadow:0 0 0 1000px #fff inset;
+    box-shadow:0 0 0 1000px #fff inset; border-radius:12px;
+    font-family:inherit; font-size:13.5px;
+  }
+  .linkbtn{background:none; border:0; padding:0; font:inherit; color:var(--teal); font-weight:700; cursor:pointer; text-decoration:underline; text-underline-offset:3px;}
+  .linkbtn:hover{color:var(--navy-deep);}
   input.locked{background:var(--teal-light); color:var(--navy); font-weight:700; border-style:dashed;}
   .field{margin-bottom:12px;}
   .field label{display:block; font-size:12.5px; color:var(--muted); margin-bottom:5px;}
@@ -272,8 +281,8 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="./app-1.js?v=202612252030"></script>
-<script src="./app-2b.js?v=202612252030"></script>
+<script src="./app-1.js?v=202612252105"></script>
+<script src="./app-2b.js?v=202612252105"></script>
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";

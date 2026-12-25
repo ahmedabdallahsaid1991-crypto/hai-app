@@ -2494,6 +2494,19 @@ function viewSettings(){
       <div class="note">هذا الزر يمسح كل الأرقام المُدخلة نهائياً. لا يمكن التراجع بعده.</div>
     </div>
 
+    <div class="card section">
+      <h2>عن التطبيق والخصوصية</h2>
+      <div class="row2" style="gap:10px;">
+        <div style="font-size:13px;"><b>الإصدار:</b> 2026.12.25 · build 202612252105</div>
+        <div style="font-size:13px;"><b>آخر تحديث:</b> 25 ديسمبر 2026</div>
+      </div>
+      <div class="note" style="margin-top:10px;">
+        البيانات بتتخزن في قاعدة Firebase الخاصة بالتطبيق، وكل منشأة ليها بياناتها لوحدها: حساب المنشأة بيشوف بيانات منشأته بس، وحساب المديرية بيشوف بيانات محافظته (قراءة فقط).
+        الدخول بيتطلب موافقة المشرف، ومفيش بيانات مرضى بتظهر لغير الحسابات المفعّلة.
+        التطبيق بيشتغل من غير نت: أي إدخال وانت أوفلاين بيتحفظ على الجهاز وبيروح لوحده لما النت يرجع.
+      </div>
+    </div>
+
     <div class="card section" style="text-align:center;">
       <div class="credit" style="margin:0;">
         <div>تطوير وإنشاء</div>

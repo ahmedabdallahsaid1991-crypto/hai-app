@@ -1603,7 +1603,7 @@ function renderLogin(errorMsg){
   gate.innerHTML = `
     <div class="card" style="max-width:420px; width:100%;">
       <div style="text-align:center; margin-bottom:16px;">
-        <div style="font-size:32px;">🏥</div>
+        <img src="icon-192.png" alt="HAI Surveillance" width="64" height="64" style="border-radius:18px; display:inline-block; box-shadow:0 6px 16px -10px #143c4680;">
         <h1 style="font-size:17px; color:var(--navy-deep); margin:8px 0 2px 0;">HAI Surveillance</h1>
         <div style="font-size:12px; color:var(--muted);">${isSignup? 'طلب حساب جديد — بيتفعّل بعد موافقة المشرف' : 'سجّل الدخول للمتابعة'}</div>
       </div>
@@ -1614,20 +1614,20 @@ function renderLogin(errorMsg){
             <button type="button" class="btn small ${isGov?'':'ghost'}" id="kindGov" style="flex:1;">مديرية صحية</button>
           </div>
         </div>
-        <div class="field"><label>المحافظة</label><select id="suGov">${govOpts}</select></div>
+        <div class="field"><label for="suGov">المحافظة</label><select id="suGov" name="gov" aria-label="المحافظة">${govOpts}</select></div>
         ${isGov
-          ? `<div class="field"><label>اسم المديرية / الإدارة الصحية</label><input type="text" id="suDirectorate" placeholder="مثال: مديرية الشئون الصحية بمطروح"></div>`
-          : `<div class="field"><label>اسم المنشأة / المستشفى</label><input type="text" id="suHospital"></div>
-             <div class="field"><label>الإدارة الصحية التابعة (اختياري)</label><input type="text" id="suDirectorate"></div>`}
+          ? `<div class="field"><label for="suDirectorate">اسم المديرية / الإدارة الصحية</label><input type="text" id="suDirectorate" name="directorate" aria-label="اسم المديرية" placeholder="مثال: مديرية الشئون الصحية بمطروح"></div>`
+          : `<div class="field"><label for="suHospital">اسم المنشأة / المستشفى</label><input type="text" id="suHospital" name="hospital" aria-label="اسم المنشأة" placeholder="مثال: مستشفى الحمام المركزي"></div>
+             <div class="field"><label for="suDirectorate">الإدارة الصحية التابعة (اختياري)</label><input type="text" id="suDirectorate" name="directorate" aria-label="الإدارة الصحية التابعة"></div>`}
       ` : ''}
-      <div class="field"><label>البريد الإلكتروني</label><input type="email" id="loginEmail"></div>
-      <div class="field"><label>كلمة المرور</label><input type="password" id="loginPass"></div>
+      <div class="field"><label for="loginEmail">البريد الإلكتروني</label><input type="email" id="loginEmail" name="email" dir="ltr" autocomplete="email" inputmode="email" required aria-label="البريد الإلكتروني" placeholder="name@example.com"></div>
+      <div class="field"><label for="loginPass">كلمة المرور</label><input type="password" id="loginPass" name="password" dir="ltr" autocomplete="${isSignup?'new-password':'current-password'}" minlength="6" required aria-label="كلمة المرور" placeholder="6 حروف على الأقل"></div>
       ${errorMsg? `<div class="note" style="color:#b3261e; margin-bottom:8px;">${errorMsg}</div>` : ''}
       <button class="btn" id="btnLogin" style="width:100%;">${isSignup? 'إرسال طلب الحساب' : 'تسجيل الدخول'}</button>
       <div style="text-align:center; margin-top:10px; font-size:12px;">
         ${isSignup
-          ? 'عندك حساب؟ <a href="#" id="toLogin">سجّل الدخول</a>'
-          : 'ماعندكش حساب؟ <a href="#" id="toSignup">اطلب حساب</a>'}
+          ? 'عندك حساب؟ <a href="#" id="toLogin" class="linkbtn">سجّل الدخول</a>'
+          : 'ماعندكش حساب؟ <a href="#" id="toSignup" class="linkbtn">اطلب حساب</a>'}
       </div>
       <div style="text-align:center; margin-top:16px; padding-top:12px; border-top:1px solid var(--line); font-size:11px; color:var(--muted); line-height:1.9;">
         تطوير وإنشاء<br>
@@ -1657,10 +1657,14 @@ function renderPending(msg){
   document.getElementById('btnPendingLogout').addEventListener('click', doLogout);
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 async function doLogin(){
   const email = document.getElementById('loginEmail').value.trim();
   const pass = document.getElementById('loginPass').value;
   if(!email || !pass){ renderLogin('من فضلك أدخل البريد وكلمة المرور'); return; }
+  if(!EMAIL_RE.test(email)){ renderLogin('اكتب بريد إلكتروني صحيح (مثال: name@hospital.gov.eg)'); return; }
+  if(pass.length < 6){ renderLogin('كلمة المرور 6 حروف على الأقل'); return; }
   try{
     await window.__authFns.signInWithEmailAndPassword(window.__auth, email, pass);
   }catch(e){
@@ -1677,6 +1681,7 @@ async function doSignup(){
   const isGov = signupKind === 'gov';
   if(!govId){ renderLogin('اختر المحافظة'); return; }
   if(!email || !pass){ renderLogin('من فضلك املأ كل الخانات'); return; }
+  if(!EMAIL_RE.test(email)){ renderLogin('اكتب بريد إلكتروني صحيح (مثال: name@hospital.gov.eg)'); return; }
   if(pass.length < 6){ renderLogin('كلمة المرور لازم تكون 6 حروف على الأقل'); return; }
   if(isGov && !directorate){ renderLogin('اكتب اسم المديرية'); return; }
   if(!isGov && !hospital){ renderLogin('اكتب اسم المنشأة'); return; }
