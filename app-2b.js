@@ -43,13 +43,17 @@ function isIcuDept(d){
 }
 function isNicuDept(d){ return d.kind === 'weight'; }
 function mRate(n, d, mult){ return (num(d) > 0) ? (num(n) / num(d) * mult) : ''; }
+/* نسخة الحساب جاية من app-1.js. لو المتصفح لسه محمّل نسخة قديمة منه، منكسرش الصفحة. */
+function calcVersion(){ return (typeof CALC_VERSION === 'undefined') ? '' : CALC_VERSION; }
 
 function ministryIcuNumbers(){
   var deps = (state.departments||[]).filter(isIcuDept);
   var ids = deps.map(function(d){ return d.id; });
   var pd=0, cl=0, mv=0, uc=0;
+  var perDept = {};
   deps.forEach(function(d){
     var c = computeDept(d);
+    perDept[d.id] = c;
     pd += num(c.patientDays); cl += num(c.cvcDays); mv += num(c.ventDays); uc += num(c.ucDays);
   });
   // نفس شرط التطبيق: الحالة لازم تكون عدوى مكتسبة (مش عدوى عند الدخول)
@@ -59,7 +63,28 @@ function ministryIcuNumbers(){
     return classifyHAI(day, 3).qualifies;
   });
   function cnt(list){ return cases.filter(function(c){ return list.indexOf(c.infectionType) >= 0; }).length; }
-  return { reporting: deps.length, ids: ids, patientDays: pd, clDays: cl, mvDays: mv, ucDays: uc,
+  // «عدد الرعايات المُبلِّغة» = الأقسام اللي عندها بيانات فعلية في الفترة:
+  // أيام إقامة مسجّلة (سجل يومي أو رقم شهري) أو حالات مسجّلة. القسم الفاضي مش مبلّغ.
+  var reportedIds = [], notReportingIds = [];
+  deps.forEach(function(d){
+    var hasDays = num(perDept[d.id].patientDays) > 0;
+    var hasCases = cases.some(function(c){ return c.dept === d.id; });
+    if(hasDays || hasCases) reportedIds.push(d.id); else notReportingIds.push(d.id);
+  });
+  // الحضانة عليها علامة «رعاية مركزة» فبتدخل في أرقام الرعايات هنا، وليها شيت لوحدها.
+  // بنرجّع أرقامها منفصلة عشان تبان في التحذيرات بدل ما تختفي.
+  var nicuDeps = deps.filter(isNicuDept);
+  var nicuPd = 0, nicuDev = 0, nicuCases = 0;
+  nicuDeps.forEach(function(d){
+    var c = perDept[d.id];
+    nicuPd += num(c.patientDays); nicuDev += num(c.cvcDays) + num(c.ventDays) + num(c.ucDays);
+  });
+  if(nicuDeps.length){
+    nicuCases = cases.filter(function(c){ return nicuDeps.some(function(d){ return d.id === c.dept; }); }).length;
+  }
+  return { reporting: reportedIds.length, icusTotal: deps.length, reportingIds: reportedIds, notReportingIds: notReportingIds,
+    nicuIncluded: nicuDeps.length > 0, nicuPatientDays: nicuPd, nicuDeviceDays: nicuDev, nicuCases: nicuCases,
+    ids: ids, patientDays: pd, clDays: cl, mvDays: mv, ucDays: uc,
     total: cases.length,
     bsi: cnt(['CLABSI','Non-device BSI']),
     pneumonia: cnt(['VAP','VAE','HAP','NV-HAP']),
@@ -131,6 +156,7 @@ function ministrySheetICUIncidence(){
   var dir = (state.facility && state.facility.directorate) ? state.facility.directorate : '';
   var row = [];
   row[0] = fac; row[1] = ministryGovernorate(); row[2] = dir; row[3] = ministryReportingType();
+  // «No. of reporting ICUs» = الأقسام اللي بلّغت فعلًا في الفترة (مش كل الأقسام المعرّفة)
   row[4] = icu.reporting; row[5] = icu.total; row[6] = icu.patientDays;
   row[7] = mRate(icu.total, icu.patientDays, 1000);
   row[8] = icu.bsi; row[9] = mRate(icu.bsi, icu.patientDays, 1000);
@@ -390,9 +416,36 @@ function monthlyIndicatorsData(){
     { code:'AMR_ACCESS_PCT', label_ar:'وصفات المضادات فئة الإتاحة', numerator: abx.group1, denominator: abx.prescriptions, denominator_unit:'prescriptions', unit:'percent', value: mRate(abx.group1, abx.prescriptions, 100), scope:'hospital' },
     { code:'AMR_RESTRICTED_PCT', label_ar:'وصفات المضادات فئة التقييد', numerator: abx.group3, denominator: abx.prescriptions, denominator_unit:'prescriptions', unit:'percent', value: mRate(abx.group3, abx.prescriptions, 100), scope:'hospital' }
   ];
+  var warnings = [];
+  var di = caseDateIssues();
+  if(di.unreadable.length){
+    warnings.push({ code:'UNREADABLE_DATES', count: di.unreadable.length,
+      items: di.unreadable.map(function(x){ return x.label + ': ' + x.fields.join(' و '); }),
+      note: 'تواريخ مش مقروءة فالحالات دي مش داخلة في الأعداد' });
+  }
+  if(di.missing.length){
+    warnings.push({ code:'MISSING_DATES', count: di.missing.length,
+      items: di.missing.map(function(x){ return x.label + ': ' + x.fields.join(' و '); }),
+      note: 'تواريخ ناقصة فالحالات دي مش داخلة في الأعداد' });
+  }
+  if(di.ambiguous.length){
+    warnings.push({ code:'AMBIGUOUS_DATES', count: di.ambiguous.length,
+      note: 'تواريخ بصيغة يوم/شهر/سنة والتطبيق قراها يوم/شهر — راجعها لو فيه يوم أكبر من 12' });
+  }
+  if(icu.notReportingIds && icu.notReportingIds.length){
+    warnings.push({ code:'ICUS_NOT_REPORTING', count: icu.notReportingIds.length,
+      items: icu.notReportingIds.map(deptName),
+      note: 'أقسام رعاية معرّفة بس مفيش لها بيانات في الفترة، فمش محسوبة في عدد الرعايات المُبلِّغة' });
+  }
+  if(icu.nicuIncluded){
+    warnings.push({ code:'NICU_IN_ICU_INCIDENCE',
+      patient_days: icu.nicuPatientDays, device_days: icu.nicuDeviceDays, cases: icu.nicuCases,
+      note: 'الحضانة داخلة في أرقام الرعايات المركزة هنا وليها شيت لوحدها في حزمة الوزارة' });
+  }
   var payload = {
     schema: 'hai-monthly-indicators',
     schema_version: 1,
+    calc_version: calcVersion(),
     file_id: 'hai-' + p.year + '-' + ('0'+ (AR_MONTHS.indexOf(p.month)+1)).slice(-2) + '-' + Date.now().toString(36),
     generated_at: new Date().toISOString(),
     source: { app: 'HAI Surveillance', app_version: '2026.12' },
@@ -400,6 +453,9 @@ function monthlyIndicatorsData(){
     period: { year: parseInt(p.year,10), month: AR_MONTHS.indexOf(p.month)+1, month_name: p.month, label: p.month + ' ' + p.year, closed_at: null },
     data_version: { revision: 1, fingerprint: '', generated_at: new Date().toISOString() },
     indicators: indicators,
+    icu_reporting: { icus_defined: icu.icusTotal, reporting: icu.reporting,
+                     reporting_names: icu.reportingIds.map(deptName), not_reporting_names: icu.notReportingIds.map(deptName) },
+    warnings: warnings,
     departments: deps,
     ssi: { by_type: ssi.rows.map(function(r, i){ return { code: OP_TYPES[i].id, label: r.label, operations: r.ops, ssi: r.ssi, value: r.rate }; }),
            total: { operations: ssi.ops, ssi: ssi.ssi, value: ssi.rate },
@@ -421,7 +477,9 @@ function monthlyIndicatorsReadable(p){
   L.push('أرقام الشهر للمؤشرات — ' + p.facility.name);
   L.push('المحافظة: ' + p.facility.governorate + ' | الجهة التابعة: ' + p.facility.directorate + ' | الترصد: ' + p.facility.reporting);
   L.push('الفترة: ' + p.period.label);
-  L.push('الإصدار: ' + p.data_version.revision + ' | البصمة: ' + p.data_version.fingerprint);
+  L.push('الإصدار: ' + p.data_version.revision + ' | البصمة: ' + p.data_version.fingerprint + ' | نسخة الحساب: ' + p.calc_version);
+  L.push('الرعايات: ' + p.icu_reporting.reporting + ' بلّغت من ' + p.icu_reporting.icus_defined +
+         (p.icu_reporting.not_reporting_names.length ? ' (ما بلّغتش: ' + p.icu_reporting.not_reporting_names.join(' · ') + ')' : ''));
   L.push('');
   L.push('المؤشرات:');
   p.indicators.forEach(function(x){
@@ -440,6 +498,14 @@ function monthlyIndicatorsReadable(p){
   p.ssi.by_type.forEach(function(t){ if(t.operations) L.push('  ' + t.label + ': ' + t.ssi + ' ÷ ' + t.operations); });
   L.push('');
   L.push('المضادات: وصفات ' + p.antimicrobials.prescriptions + ' | إتاحة ' + p.antimicrobials.access + ' | تقييد ' + p.antimicrobials.reserve);
+  if(p.warnings && p.warnings.length){
+    L.push('');
+    L.push('تحذيرات:');
+    p.warnings.forEach(function(w){
+      L.push('  - ' + (w.note || w.code) + (w.count ? ' (' + w.count + ')' : ''));
+      (w.items || []).forEach(function(it){ L.push('      · ' + it); });
+    });
+  }
   return L.join('\n');
 }
 function downloadTextFile(name, text){
@@ -755,9 +821,11 @@ async function archiveCurrentMonth(){
       facilityId: targetUid,
       govId: writeGovId(),
       closedAt: closedAt.toISOString(),
+      calcVersion: calcVersion(),
       period: state.facility.period || '',
       facilityName: state.facility.name || '',
       summary: {
+        calcVersion: calcVersion(),
         period: state.facility.period || '',
         patientDays:t.patientDays, ucDays:t.ucDays, cvcDays:t.cvcDays, ventDays:t.ventDays,
         bsi:t.bsi, uti:t.uti, hap:t.hap, infectionCases:(state.infectionCases||[]).length,
@@ -1299,8 +1367,11 @@ async function viewDirectorate(){
       const tag = l.from === 'archive'
         ? '<span class="tag" title="شهر مقفول في الأرشيف">مقفول</span>'
         : '<span class="tag" title="آخر حفظ من المستشفى">آخر حفظ</span>';
+      const oldCalc = (l.s.calcVersion || '') !== calcVersion()
+        ? '<span class="tag" style="border-color:#b3261e;color:#b3261e;" title="الرقم ده اتحسب بمعادلات نسخة أقدم — بيتحدّث لوحده أول حفظ جديد من المستشفى">حساب قديم</span>'
+        : '';
       return `<tr>
-        <td><b>${l.name}</b><div style="font-size:11px; color:var(--muted);">${l.s.period || R.period || '—'} ${tag}</div></td>
+        <td><b>${l.name}</b><div style="font-size:11px; color:var(--muted);">${l.s.period || R.period || '—'} ${tag}${oldCalc}</div></td>
         <td>${num(l.s.patientDays)}</td>
         <td>${rateCell(l.s.clabsi, l.s.cvcDays, 1000)}</td>
         <td>${rateCell(l.s.cauti, l.s.ucDays, 1000)}</td>
@@ -1428,7 +1499,15 @@ async function viewArchive(){
     document.getElementById('view').querySelectorAll('button[data-id]').forEach(btn=>{
       btn.addEventListener('click', ()=>{
         const rec = records.find(r=>r.id===btn.dataset.id);
-        if(rec && rec.snapshot) exportToExcel(rec.snapshot);
+        if(!rec || !rec.snapshot) return;
+        const closedWith = rec.calcVersion || (rec.summary && rec.summary.calcVersion) || '';
+        if(closedWith !== calcVersion()){
+          const msg = 'الشهر ده اتقفل بنسخة حساب قديمة' + (closedWith ? ' (' + closedWith + ')' : '') + '.' +
+            String.fromCharCode(10) + 'الملف اللي هيتنزّل بيتحسب بمعادلات النسخة الحالية (' + calcVersion() + ')، فممكن يختلف عن الملخص المحفوظ في الأرشيف.' +
+            String.fromCharCode(10) + 'الأرقام المحفوظة في الأرشيف نفسها مش بتتغير. تكمّل؟';
+          if(!confirm(msg)) return;
+        }
+        exportToExcel(rec.snapshot);
       });
     });
   }catch(e){

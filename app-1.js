@@ -434,6 +434,7 @@ function directorateSummary(){
     infectionCases: (state.infectionCases||[]).length,
     ssiCasesLogged: (state.ssiCases||[]).length,
     labCultures: (state.labCases||[]).length,
+    calcVersion: CALC_VERSION,
     computedAt: new Date().toISOString()
   };
 }
@@ -649,6 +650,10 @@ function showToast(msg){
 /* ============================================================
    CALCULATIONS  (mirrors the Excel workbook's logic exactly)
    ============================================================ */
+/* نسخة معادلات الحساب — بتتحفظ مع كل ملخص على السيرفر ومع أرقام الشهر،
+   عشان يبان الرقم ده اتحسب بأنهي نسخة. بتتغير مع أي تعديل في المعادلات. */
+const CALC_VERSION = '2026-12-26';
+
 function num(v){ const n = parseFloat(v); return isNaN(n) ? 0 : n; }
 function rate(n,d,mult){ return d>0 ? (n/d*mult) : null; }
 function fmt(v, digits=1){ return (v===null || v===undefined) ? '—' : v.toFixed(digits); }
@@ -853,11 +858,69 @@ function labSurvSummary(){
 
 // Calendar day of illness onset (admission day = day 1), and HAI eligibility classifier.
 // Regular surveillance (ICU/NICU cases): eligible from day 3. Lab surveillance: eligible from day 4.
+/* ---- قراءة التواريخ ----
+   الملفات الجاية من الوزارة بتكتب التواريخ بصيغ مختلفة: 2026-11-14 أو 14/11/2026
+   أو 14-11-2026 أو رقم تاريخ إكسل (مثال 46320) أو بأرقام عربية. كلها بتتحوّل
+   لرقم يوم واحد، والتاريخ اللي مش مقروء بيرجع null وبيتنبّه عليه في التنبيهات
+   — مش بيتشال من الأعداد في صمت. */
+function arToLatinDigits(v){
+  return String(v)
+    .replace(/[\u0660-\u0669]/g, function(d){ return String(d.charCodeAt(0) - 0x0660); })
+    .replace(/[\u06F0-\u06F9]/g, function(d){ return String(d.charCodeAt(0) - 0x06F0); });
+}
+function utcDay(y, mo, d){
+  if(!(mo >= 1 && mo <= 12) || !(d >= 1 && d <= 31) || !(y >= 1900 && y <= 2200)) return null;
+  var t = Date.UTC(y, mo-1, d);
+  var chk = new Date(t);
+  if(chk.getUTCFullYear() !== y || chk.getUTCMonth() !== mo-1 || chk.getUTCDate() !== d) return null;
+  return Math.floor(t / 86400000);
+}
+function dayNumber(v){
+  if(v === null || v === undefined || v === '') return null;
+  if(v instanceof Date) return isNaN(v.getTime()) ? null : Math.floor(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate()) / 86400000);
+  if(typeof v === 'number'){
+    if(!isFinite(v)) return null;
+    return (v > 20000 && v < 80000) ? Math.floor(v) - 25569 : null;   /* رقم تاريخ إكسل */
+  }
+  var s = arToLatinDigits(v).trim();
+  if(!s) return null;
+  if(/^\d{5}$/.test(s) && +s > 20000 && +s < 80000) return (+s) - 25569;  /* رقم إكسل كنص */
+  var m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  if(m) return utcDay(+m[1], +m[2], +m[3]);            /* سنة-شهر-يوم */
+  m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/);
+  if(m){
+    var y = +m[3]; if(y < 100) y += (y > 70 ? 1900 : 2000);
+    return utcDay(y, +m[2], +m[1]);                    /* يوم/شهر/سنة */
+  }
+  return null;
+}
+/* تاريخ يوم/شهر/سنة فيه احتمال لبس (يوم وشهر الاتنين 12 أو أقل) */
+function isDmyAmbiguous(v){
+  if(typeof v !== 'string') return false;
+  var m = arToLatinDigits(v).trim().match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/);
+  return !!m && +m[1] <= 12 && +m[2] <= 12 && +m[1] !== +m[2];
+}
 function calendarDay(admitDate, eventDate){
-  if(!admitDate || !eventDate) return null;
-  const a = new Date(admitDate), e = new Date(eventDate);
-  if(isNaN(a) || isNaN(e)) return null;
-  return Math.round((e - a) / 86400000) + 1;
+  var a = dayNumber(admitDate), e = dayNumber(eventDate);
+  if(a === null || e === null) return null;
+  return Math.round(e - a) + 1;
+}
+/* حالات تواريخها ناقصة أو مش مقروءة — بتظهر في التنبيهات بدل ما تختفي من الأعداد */
+function caseDateIssues(){
+  var out = { missing: [], unreadable: [], ambiguous: [] };
+  (state.infectionCases||[]).forEach(function(c){
+    var label = (c.patientName || 'بدون اسم') + ' — ' + deptName(c.dept);
+    var miss = [];
+    if(!c.admissionDate) miss.push('تاريخ الدخول');
+    if(!c.onsetDate) miss.push('تاريخ ظهور العدوى');
+    if(miss.length){ out.missing.push({ label: label, fields: miss }); return; }
+    var bad = [];
+    if(dayNumber(c.admissionDate) === null) bad.push('تاريخ الدخول «' + c.admissionDate + '»');
+    if(dayNumber(c.onsetDate) === null) bad.push('تاريخ ظهور العدوى «' + c.onsetDate + '»');
+    if(bad.length){ out.unreadable.push({ label: label, fields: bad }); return; }
+    if(isDmyAmbiguous(c.admissionDate) || isDmyAmbiguous(c.onsetDate)) out.ambiguous.push({ label: label });
+  });
+  return out;
 }
 function classifyHAI(day, threshold){
   if(day===null || day===undefined) return { text:'—', qualifies:null };
@@ -877,6 +940,21 @@ function allAlerts(){
     if(d.kind === 'daily' && dailyTotals(d.id).patients === 0 && num(d.patientDaysOverride) > 0)
       list.push({ kind:'info', text: label + ': أيام الإقامة جاية من رقم شهري مُدخل يدوياً، مش من السجل اليومي' });
   });
+  var di = caseDateIssues();
+  var sample = function(arr){
+    var names = arr.slice(0,3).map(function(x){ return x.label; });
+    return names.join(' · ') + (arr.length > 3 ? ' · و' + (arr.length-3) + ' غيرهم' : '');
+  };
+  if(di.unreadable.length){
+    list.push({ kind:'date', text: di.unreadable.length + ' حالة تاريخها مش مقروء فمش داخلة في الأعداد: ' + sample(di.unreadable) +
+      '. اكتب التاريخ بالصيغة 2026-11-14.' });
+  }
+  if(di.missing.length){
+    list.push({ kind:'date', text: di.missing.length + ' حالة ناقصة تاريخ الدخول أو تاريخ ظهور العدوى فمش داخلة في الأعداد: ' + sample(di.missing) + '.' });
+  }
+  if(di.ambiguous.length){
+    list.push({ kind:'info', text: di.ambiguous.length + ' حالة بتاريخ على صيغة يوم/شهر/سنة (زي 05/11/2026): التطبيق قراها يوم 5 شهر 11. لو المقصود شهر 5 يوم 11، اكتبها بالصيغة 2026-05-11.' });
+  }
   var lg = legacyTotals();
   if(lg.deptCount > 0) list.push({ kind:'legacy', text:'أرقام قديمة مكتوبة يدويًا في الأقسام (مجموع ' + lg.deptCount + ') — محفوظة ومش داخلة في أي معدل، راجعها في «بيانات الأقسام اليومية»' });
   if(lg.ssiCount > 0) list.push({ kind:'legacy', text:'أرقام SSI قديمة مكتوبة يدويًا (' + lg.ssiCount + ' حالة) — محفوظة ومش داخلة في معدل SSI، راجعها في «العمليات الجراحية (SSI)»' });
@@ -1759,7 +1837,7 @@ function viewCaseLog(){
       <td>${c.medicalRecord||'—'}</td>
       <td>${c.admissionDate||'—'}</td>
       <td>${c.onsetDate||'—'}</td>
-      <td>${day===null?'—':day}</td>
+      <td>${day===null?'<span style="color:var(--alert);font-weight:700;">⚠ مش مقروء</span>':day}</td>
       <td style="${cl.qualifies===true?'color:var(--good);font-weight:700;':cl.qualifies===false?'color:var(--alert);font-weight:700;':''}">${cl.text}</td>
       <td>${c.infectionType||'—'}</td>
       <td>${c.organism||'—'}</td>
@@ -2478,6 +2556,7 @@ function viewSettings(){
         <button class="btn ghost" id="btnExportIndicators">📤 أرقام الشهر للمؤشرات (JSON + نسخة مقروءة)</button>
         <button class="btn ghost" id="btnCloseMonth">📁 إغلاق الشهر وبدء شهر جديد</button>
       </div>
+      <div class="note">في حزمة الوزارة: أي قسم عليه علامة «رعاية مركزة» بيدخل شيت ICU Incidence — والحضانة عليها العلامة دي افتراضيًا، فبتدخل معاهم وليها كمان شيت لوحدها «الرعاية المركزة لحديثى الولادة». لو الوزارة بتفصل الحضانة خالص، شيل علامة «رعاية مركزة» من الحضانة في بيانات الأقسام.</div>
       <div class="note">«إغلاق الشهر» بينزّل نسخة العمل الداخلية أولاً، ويحفظ نسخة في الأرشيف، ويصفّر خانات الإدخال (بيانات المنشأة والأقسام بتفضل زي ما هي).</div>
     </div>
 
