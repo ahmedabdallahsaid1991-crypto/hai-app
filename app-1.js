@@ -710,8 +710,16 @@ function effectiveDept(d){
   var ic = deptInfectionCounts(d.id);
   var patientDays, cvcDays, ucDays, ventDays, fromDaily = false;
   if(d.kind === 'weight'){
-    var c = nicuCensusTotals();
-    patientDays = c.pts; cvcDays = c.cl; ucDays = c.uc; ventDays = c.mv;
+    // الحضانة بتتسجل مرة واحدة (خمس فئات وزن) ومجموعها بيتحسب مرة واحدة بس.
+    // لو فيه أكتر من قسم من نوع «حضانة بفئات الوزن»، الأول بس بياخد الأيام —
+    // وإلا الأيام هتتعدّ مرتين في نفس الشهر.
+    var firstWeight = (state.departments||[]).filter(function(x){ return x.kind === 'weight'; })[0];
+    if(firstWeight && firstWeight.id !== d.id){
+      patientDays = 0; cvcDays = 0; ucDays = 0; ventDays = 0;
+    } else {
+      var c = nicuCensusTotals();
+      patientDays = c.pts; cvcDays = c.cl; ucDays = c.uc; ventDays = c.mv;
+    }
   } else {
     var t = dailyTotals(d.id);
     patientDays = t.patients > 0 ? t.patients : num(d.patientDaysOverride);
@@ -940,6 +948,12 @@ function allAlerts(){
     if(d.kind === 'daily' && dailyTotals(d.id).patients === 0 && num(d.patientDaysOverride) > 0)
       list.push({ kind:'info', text: label + ': أيام الإقامة جاية من رقم شهري مُدخل يدوياً، مش من السجل اليومي' });
   });
+  var weightDeps = (state.departments||[]).filter(function(d){ return d.kind === 'weight'; });
+  if(weightDeps.length > 1){
+    weightDeps.slice(1).forEach(function(d){
+      list.push({ kind:'info', text: (d.name || d.id) + ': قسم «حضانة بفئات الوزن» تاني — أيام الحضانة بتتسجل مرة واحدة وبتتحسب مرة واحدة، فالقسم ده مش داخل في أيام الإقامة عشان مايتعدّش مرتين' });
+    });
+  }
   var di = caseDateIssues();
   var sample = function(arr){
     var names = arr.slice(0,3).map(function(x){ return x.label; });
