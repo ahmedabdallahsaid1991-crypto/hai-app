@@ -11,7 +11,7 @@ function defaultDepartments(){
     { id:'ccu',   name:'الرعاية المركزة القلبية (CCU)', kind:'daily',  patientDaysOverride:null, icu:true },
     { id:'sicu',  name:'الرعاية المركزة الجراحية',      kind:'daily',  patientDaysOverride:null, icu:true },
     { id:'bicu',  name:'عناية الحروق',                  kind:'daily',  patientDaysOverride:null, icu:true },
-    { id:'nicu',  name:'الحضانة (NICU)',               kind:'weight', patientDaysOverride:null, icu:true },
+    { id:'nicu',  name:'الحضانة (NICU)',               kind:'weight', patientDaysOverride:null, icu:false },
     { id:'picu',  name:'PICU',                          kind:'daily',  patientDaysOverride:null, icu:true },
     { id:'intmed',name:'داخلي باطنة',                   kind:'daily',  patientDaysOverride:null, icu:false },
     { id:'ortho', name:'داخلي عظام',                    kind:'daily',  patientDaysOverride:null, icu:false },
@@ -345,6 +345,9 @@ function migrateState(loaded){
   if(!out.facility.reporting) out.facility.reporting = 'إلكتروني';
   out.departments.forEach(function(d){
     if(typeof d.icu !== 'boolean') d.icu = /ICU|CCU|SICU|BICU|PICU|NICU|عناية|رعاية مركزة|حضانة/i.test(d.name || '');
+    // الحضانة (سجل بفئات الوزن) منفصلة عن الرعايات المركزة: مش بتدخل ICU Incidence
+    // ولا شيت «أقسام الرعايات المركزة»، وليها شيت ومؤشر لوحدها.
+    if(d.kind === 'weight') d.icu = false;
     if(d.cvcDaysOverride === undefined) d.cvcDaysOverride = null;
     if(d.ucDaysOverride === undefined) d.ucDaysOverride = null;
     if(d.ventDaysOverride === undefined) d.ventDaysOverride = null;
@@ -652,7 +655,7 @@ function showToast(msg){
    ============================================================ */
 /* نسخة معادلات الحساب — بتتحفظ مع كل ملخص على السيرفر ومع أرقام الشهر،
    عشان يبان الرقم ده اتحسب بأنهي نسخة. بتتغير مع أي تعديل في المعادلات. */
-const CALC_VERSION = '2026-12-26';
+const CALC_VERSION = '2026-12-27';
 
 function num(v){ const n = parseFloat(v); return isNaN(n) ? 0 : n; }
 function rate(n,d,mult){ return d>0 ? (n/d*mult) : null; }
@@ -2488,7 +2491,7 @@ function viewSettings(){
         <option value="daily" ${d.kind==='daily'?'selected':''}>سجل يومي عادي</option>
         <option value="weight" ${d.kind==='weight'?'selected':''}>حضانة بفئات الوزن</option>
       </select></td>
-      <td style="text-align:center;"><input type="checkbox" data-dicu="${d.id}" ${isIcuDept(d)?'checked':''}></td>
+      <td style="text-align:center;"><input type="checkbox" data-dicu="${d.id}" ${isIcuDept(d)?'checked':''} ${d.kind==='weight'?'disabled title="الحضانة بتتحسب لوحدها — مش جوه الرعايات المركزة"':''}></td>
       <td>${cases}</td>
       <td><button class="btn danger small" data-ddel="${d.id}">حذف</button></td>
     </tr>`;
@@ -2524,7 +2527,7 @@ function viewSettings(){
       </table>
       </div>
       <button class="btn" id="btnAddDept" style="margin-top:10px;">➕ إضافة قسم</button>
-      <div class="note">«سجل يومي عادي» = 31 يوم بعدد المرضى وأيام الأجهزة. «حضانة بفئات الوزن» = خمس فئات وزن × 31 يوم. «رعاية مركزة» = القسم بيتحسب في شيت ICU Incidence في حزمة الوزارة. الحذف ممنوع لو القسم فيه حالات مسجّلة.</div>
+      <div class="note">«سجل يومي عادي» = 31 يوم بعدد المرضى وأيام الأجهزة. «حضانة بفئات الوزن» = خمس فئات وزن × 31 يوم. «رعاية مركزة» = القسم بيتحسب في شيت ICU Incidence في حزمة الوزارة. الحضانة منفصلة دايمًا: مش بتدخل شيت ICU Incidence ولا شيت الرعايات المركزة، وليها شيت «الرعاية المركزة لحديثى الولادة» ومؤشر لوحدها — عشان كده علامة «رعاية مركزة» مقفولة عليها. الحذف ممنوع لو القسم فيه حالات مسجّلة.</div>
     </div>
 
     <div class="card section">
@@ -2570,7 +2573,7 @@ function viewSettings(){
         <button class="btn ghost" id="btnExportIndicators">📤 أرقام الشهر للمؤشرات (JSON + نسخة مقروءة)</button>
         <button class="btn ghost" id="btnCloseMonth">📁 إغلاق الشهر وبدء شهر جديد</button>
       </div>
-      <div class="note">في حزمة الوزارة: أي قسم عليه علامة «رعاية مركزة» بيدخل شيت ICU Incidence — والحضانة عليها العلامة دي افتراضيًا، فبتدخل معاهم وليها كمان شيت لوحدها «الرعاية المركزة لحديثى الولادة». لو الوزارة بتفصل الحضانة خالص، شيل علامة «رعاية مركزة» من الحضانة في بيانات الأقسام.</div>
+      <div class="note">في حزمة الوزارة: أي قسم عليه علامة «رعاية مركزة» بيدخل شيت ICU Incidence. الحضانة (سجل بفئات الوزن) منفصلة دايمًا — مش داخلة في ICU Incidence ولا في شيت «أقسام الرعايات المركزة»، وليها شيت «الرعاية المركزة لحديثى الولادة» ومؤشر «العدوى المكتسبة في الحضانة» لوحدها.</div>
       <div class="note">«إغلاق الشهر» بينزّل نسخة العمل الداخلية أولاً، ويحفظ نسخة في الأرشيف، ويصفّر خانات الإدخال (بيانات المنشأة والأقسام بتفضل زي ما هي).</div>
     </div>
 
@@ -2700,4 +2703,3 @@ function viewSettings(){
   });
   syncInstallUI();
 }
-
