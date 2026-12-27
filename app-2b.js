@@ -38,6 +38,9 @@ function ministryReportingType(){
   return r || 'إلكتروني';
 }
 function isIcuDept(d){
+  // الحضانة (سجل بفئات الوزن) منفصلة عن الرعايات المركزة بحكم القرار،
+  // حتى لو العلامة القديمة متسجّلة عليها في بيانات محفوظة.
+  if(d.kind === 'weight') return false;
   if(typeof d.icu === 'boolean') return d.icu;
   return /ICU|CCU|SICU|BICU|PICU|NICU|عناية|رعاية مركزة|حضانة/i.test(d.name || '');
 }
@@ -71,19 +74,24 @@ function ministryIcuNumbers(){
     var hasCases = cases.some(function(c){ return c.dept === d.id; });
     if(hasDays || hasCases) reportedIds.push(d.id); else notReportingIds.push(d.id);
   });
-  // الحضانة عليها علامة «رعاية مركزة» فبتدخل في أرقام الرعايات هنا، وليها شيت لوحدها.
-  // بنرجّع أرقامها منفصلة عشان تبان في التحذيرات بدل ما تختفي.
-  var nicuDeps = deps.filter(isNicuDept);
+  // الحضانة منفصلة عن أرقام الرعايات المركزة: مش داخلة في أي رقم فوق،
+  // وأرقامها بترجع في بلوك لوحده (nicu) عشان تتعرض وتتصدّر من غير ما تتعدّ مرتين.
+  // الحضانة بتتقرا من كل الأقسام (مش من deps اللي هي الرعايات بس)
+  var nicuDeps = (state.departments||[]).filter(isNicuDept);
   var nicuPd = 0, nicuDev = 0, nicuCases = 0;
   nicuDeps.forEach(function(d){
-    var c = perDept[d.id];
+    var c = computeDept(d);
     nicuPd += num(c.patientDays); nicuDev += num(c.cvcDays) + num(c.ventDays) + num(c.ucDays);
   });
   if(nicuDeps.length){
-    nicuCases = cases.filter(function(c){ return nicuDeps.some(function(d){ return d.id === c.dept; }); }).length;
+    nicuCases = (state.infectionCases||[]).filter(function(c){
+      if(!nicuDeps.some(function(d){ return d.id === c.dept; })) return false;
+      return classifyHAI(calendarDay(c.admissionDate, c.onsetDate), 3).qualifies;
+    }).length;
   }
   return { reporting: reportedIds.length, icusTotal: deps.length, reportingIds: reportedIds, notReportingIds: notReportingIds,
-    nicuIncluded: nicuDeps.length > 0, nicuPatientDays: nicuPd, nicuDeviceDays: nicuDev, nicuCases: nicuCases,
+    nicuSeparate: true, nicuDeptIds: nicuDeps.map(function(d){ return d.id; }),
+    nicuPatientDays: nicuPd, nicuDeviceDays: nicuDev, nicuCases: nicuCases,
     ids: ids, patientDays: pd, clDays: cl, mvDays: mv, ucDays: uc,
     total: cases.length,
     bsi: cnt(['CLABSI','Non-device BSI']),
@@ -326,7 +334,7 @@ function importNovember(){
   state.facility.reporting = f.reporting;
   state.facility.period = NOV_IMPORT.period;
   (state.departments||[]).forEach(function(d){
-    d.icu = NOV_IMPORT.icuDepts.indexOf(d.id) >= 0;
+    d.icu = (d.kind === 'weight') ? false : (NOV_IMPORT.icuDepts.indexOf(d.id) >= 0);
     if(d.id === 'icu'){
       d.patientDaysOverride = NOV_IMPORT.icuMonthly.patientDays;
       d.cvcDaysOverride = NOV_IMPORT.icuMonthly.cvcDays;
@@ -437,10 +445,9 @@ function monthlyIndicatorsData(){
       items: icu.notReportingIds.map(deptName),
       note: 'أقسام رعاية معرّفة بس مفيش لها بيانات في الفترة، فمش محسوبة في عدد الرعايات المُبلِّغة' });
   }
-  if(icu.nicuIncluded){
-    warnings.push({ code:'NICU_IN_ICU_INCIDENCE',
-      patient_days: icu.nicuPatientDays, device_days: icu.nicuDeviceDays, cases: icu.nicuCases,
-      note: 'الحضانة داخلة في أرقام الرعايات المركزة هنا وليها شيت لوحدها في حزمة الوزارة' });
+  if(icu.nicuDeptIds && icu.nicuDeptIds.length && num(icu.nicuPatientDays) === 0 && !icu.nicuCases){
+    warnings.push({ code:'NICU_NO_DATA',
+      note: 'الحضانة معرّفة بس مفيش لها أيام إقامة ولا حالات في الفترة، فمؤشرها مش محسوب' });
   }
   var payload = {
     schema: 'hai-monthly-indicators',
@@ -453,6 +460,10 @@ function monthlyIndicatorsData(){
     period: { year: parseInt(p.year,10), month: AR_MONTHS.indexOf(p.month)+1, month_name: p.month, label: p.month + ' ' + p.year, closed_at: null },
     data_version: { revision: 1, fingerprint: '', generated_at: new Date().toISOString() },
     indicators: indicators,
+    nicu: { separate: true,
+            departments: (icu.nicuDeptIds||[]).map(deptName),
+            patient_days: icu.nicuPatientDays, device_days: icu.nicuDeviceDays, cases: icu.nicuCases,
+            note: 'الحضانة منفصلة عن الرعايات المركزة: أرقامها مش داخلة في أي مؤشر scope=icu' },
     icu_reporting: { icus_defined: icu.icusTotal, reporting: icu.reporting,
                      reporting_names: icu.reportingIds.map(deptName), not_reporting_names: icu.notReportingIds.map(deptName) },
     warnings: warnings,
@@ -478,6 +489,9 @@ function monthlyIndicatorsReadable(p){
   L.push('المحافظة: ' + p.facility.governorate + ' | الجهة التابعة: ' + p.facility.directorate + ' | الترصد: ' + p.facility.reporting);
   L.push('الفترة: ' + p.period.label);
   L.push('الإصدار: ' + p.data_version.revision + ' | البصمة: ' + p.data_version.fingerprint + ' | نسخة الحساب: ' + p.calc_version);
+  if(p.nicu){
+    L.push('الحضانة (منفصلة): أيام إقامة ' + p.nicu.patient_days + ' | أيام أجهزة ' + p.nicu.device_days + ' | حالات ' + p.nicu.cases);
+  }
   L.push('الرعايات: ' + p.icu_reporting.reporting + ' بلّغت من ' + p.icu_reporting.icus_defined +
          (p.icu_reporting.not_reporting_names.length ? ' (ما بلّغتش: ' + p.icu_reporting.not_reporting_names.join(' · ') + ')' : ''));
   L.push('');
@@ -1900,4 +1914,3 @@ window.addEventListener('auth-state-changed', async (e)=>{
   renderLogin();
   syncInstallUI();
 })();
-
